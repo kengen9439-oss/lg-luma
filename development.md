@@ -935,7 +935,9 @@ calls and missing/failed artwork/glyphs. Idle screens draw on demand; VSync pace
 
 This custom TV fork requests a 3840×2160 borderless surface by default (like webOS web apps at
 devicePixelRatio 2) and retains the 1920×1080 logical layout; `--resolution 1080p` restores the
-old 1080p surface. Upstream's shipping default is still 1920×1080. Drawable-aware
+old 1080p surface. On the 4K TV surface text uses single-sample analytic coverage, because 4×
+MSAA at 3840×2160 stuttered on the TV's Mali-G52; `LUMA_MSAA=4` still forces MSAA for
+comparison. Upstream's shipping default is still 1920×1080. Drawable-aware
 vector coverage follows the actual SDL framebuffer. `--resolution 4k` is an **experimental**
 native surface request, not a guaranteed panel-output mode. The TV compositor can constrain or
 rescale it. A 4K screenshot or drawable alone does not prove 1:1 panel presentation.

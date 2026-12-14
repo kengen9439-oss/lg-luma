@@ -1191,14 +1191,20 @@ fn run() -> Result<(), String> {
     let mut opened = None;
     let mut failures = Vec::new();
     // MSAA is the default on TV and desktop. The System setting is applied only at launch.
-    let text_config = text_rendering::Configuration::new(
+    let mut text_config = text_rendering::Configuration::new(
         state.preferences.text_rendering,
         std::env::var("LUMA_MSAA").ok().as_deref(),
         std::env::var("LUMA_EMBOLDEN").ok().as_deref(),
     );
+    // A 3840×2160 window with 4× MSAA stutters on the TV's Mali-G52. At 4K the
+    // analytic single-sample fringe already resolves glyph edges at panel pixels,
+    // so use it for 4K surfaces unless LUMA_MSAA explicitly overrides.
+    if webos && requested.is_4k() && std::env::var("LUMA_MSAA").is_err() {
+        text_config.sample_counts = &[0];
+    }
     eprintln!(
-        "Luma text rendering: {:?}, embolden {} px",
-        text_config.mode, text_config.embolden
+        "Luma text rendering: {:?}, embolden {} px, samples {:?}",
+        text_config.mode, text_config.embolden, text_config.sample_counts
     );
     for &samples in text_config.sample_counts {
         attributes.set_multisample_buffers(u8::from(samples > 0));
