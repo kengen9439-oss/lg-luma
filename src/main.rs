@@ -1159,8 +1159,11 @@ fn run() -> Result<(), String> {
     attributes.set_alpha_size(8);
     attributes.set_depth_size(0);
     attributes.set_stencil_size(0);
+    // Custom TV build: request a 4K surface by default. Web apps render at
+    // devicePixelRatio 2 (3840×2160) while a 1080p native window is scaled up by the TV,
+    // which softens text. `--resolution 1080p` restores the old 1080p surface.
     let requested = options.resolution.unwrap_or(if webos {
-        Size::HD
+        Size::UHD
     } else {
         Size::new(1280, 720)
     });
@@ -1174,7 +1177,7 @@ fn run() -> Result<(), String> {
         if start_hidden {
             builder.hidden();
         }
-        if options.fullscreen || (webos && options.resolution.is_none()) {
+        if options.fullscreen {
             builder.fullscreen_desktop();
         } else if webos {
             builder.borderless();
