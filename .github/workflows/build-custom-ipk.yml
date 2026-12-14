@@ -36,7 +36,7 @@ jobs:
           sudo apt-get "${apt_options[@]}" install -y --no-install-recommends \
             libsdl2-dev pkg-config woff2 python3-fonttools
       - name: Test feedback
-        run: cargo test --locked feedback::
+        run: 'cargo test --locked feedback::'
       - name: Generate native assets
         run: pnpm assets
       - name: Set up the webOS SDK
