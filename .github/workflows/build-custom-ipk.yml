@@ -1,6 +1,7 @@
 name: Build Custom IPK
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
 
 permissions: {}
 
