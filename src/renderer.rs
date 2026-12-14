@@ -134,6 +134,123 @@ struct Glyph {
     frame: u64,
 }
 
+#[derive(Clone, Copy)]
+struct BitmapGlyph {
+    width: u16,
+    height: u16,
+    left: i32,
+    top: i32,
+    uv: [f32; 4],
+    empty: bool,
+}
+
+struct GlyphAtlas {
+    texture: GLuint,
+    size: u32,
+    next_x: u32,
+    next_y: u32,
+    shelf_h: u32,
+    full: bool,
+}
+
+impl GlyphAtlas {
+    fn new(size: u32) -> Option<Self> {
+        let mut texture = 0;
+        unsafe {
+            gl::GenTextures(1, &mut texture);
+            if texture == 0 {
+                return None;
+            }
+            gl::ActiveTexture(gl::TEXTURE0);
+            gl::BindTexture(gl::TEXTURE_2D, texture);
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::NEAREST as i32);
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::NEAREST as i32);
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, gl::CLAMP_TO_EDGE as i32);
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, gl::CLAMP_TO_EDGE as i32);
+            gl::TexImage2D(
+                gl::TEXTURE_2D,
+                0,
+                gl::RGBA as i32,
+                size as i32,
+                size as i32,
+                0,
+                gl::RGBA,
+                gl::UNSIGNED_BYTE,
+                std::ptr::null(),
+            );
+        }
+        Some(Self {
+            texture,
+            size,
+            next_x: 0,
+            next_y: 0,
+            shelf_h: 0,
+            full: false,
+        })
+    }
+
+    /// Uploads one coverage bitmap as white texels with the coverage in alpha; returns the
+    /// [u0, v0, u1, v1] rectangle in atlas coordinates.
+    fn upload(&mut self, width: u32, height: u32, coverage: &[u8]) -> Option<[f32; 4]> {
+        if self.full || width == 0 || height == 0 || width + 1 > self.size {
+            self.full = true;
+            return None;
+        }
+        if coverage.len() < width as usize * height as usize {
+            return None;
+        }
+        if self.next_x + width + 1 > self.size {
+            self.next_x = 0;
+            self.next_y += self.shelf_h + 1;
+            self.shelf_h = 0;
+        }
+        if self.next_y + height + 1 > self.size {
+            self.full = true;
+            return None;
+        }
+        let (x, y) = (self.next_x, self.next_y);
+        let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+        for row in 0..height as usize {
+            let start = row * width as usize;
+            for &coverage in &coverage[start..start + width as usize] {
+                rgba.extend_from_slice(&[255, 255, 255, coverage]);
+            }
+        }
+        unsafe {
+            gl::ActiveTexture(gl::TEXTURE0);
+            gl::BindTexture(gl::TEXTURE_2D, self.texture);
+            gl::TexSubImage2D(
+                gl::TEXTURE_2D,
+                0,
+                x as i32,
+                y as i32,
+                width as i32,
+                height as i32,
+                gl::RGBA,
+                gl::UNSIGNED_BYTE,
+                rgba.as_ptr().cast(),
+            );
+        }
+        self.next_x = x + width + 1;
+        self.shelf_h = self.shelf_h.max(height);
+        let size = self.size as f32;
+        Some([
+            x as f32 / size,
+            y as f32 / size,
+            (x + width) as f32 / size,
+            (y + height) as f32 / size,
+        ])
+    }
+}
+
+impl Drop for GlyphAtlas {
+    fn drop(&mut self) {
+        unsafe {
+            gl::DeleteTextures(1, &self.texture);
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct TextKey {
     text: String,
@@ -146,6 +263,8 @@ struct TextKey {
 struct TextRun {
     x_extent: Option<[f32; 3]>,
     mesh: Option<vector::Mesh>,
+    /// Bitmap-text paint quads (14 floats per vertex, six vertices per glyph).
+    bitmap: Option<Arc<Vec<f32>>>,
     missing_glyphs: usize,
     failures: usize,
     frame: u64,
@@ -554,6 +673,9 @@ pub struct Renderer {
     fonts: HashMap<u16, Font>,
     failed_fonts: HashSet<u16>,
     glyphs: HashMap<(char, u16), Glyph>,
+    glyph_atlas: Option<GlyphAtlas>,
+    bitmap_glyphs: HashMap<(char, u16, u16), BitmapGlyph>,
+    atlas_full_logged: bool,
     text_runs: HashMap<TextKey, TextRun>,
     textures: HashMap<String, Option<Texture>>,
     /// Shadow coverage by drawable size, radius and blur (bits), computed once on the CPU.
@@ -775,6 +897,9 @@ impl Renderer {
             fonts,
             failed_fonts: HashSet::new(),
             glyphs: HashMap::new(),
+            glyph_atlas: None,
+            bitmap_glyphs: HashMap::new(),
+            atlas_full_logged: false,
             text_runs: HashMap::new(),
             textures: HashMap::new(),
             shadows: HashMap::new(),
@@ -839,13 +964,64 @@ impl Renderer {
         Ok(&glyph.geometry)
     }
 
+    /// FreeType grayscale bitmap for a glyph on the TV build; None falls back to vector outlines.
+    #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+    fn bitmap_glyph(&mut self, c: char, font: u16, size_px: u32) -> Option<BitmapGlyph> {
+        let key = (c, font, size_px.min(u16::MAX as u32) as u16);
+        if let Some(glyph) = self.bitmap_glyphs.get(&key) {
+            return Some(*glyph);
+        }
+        if self.glyph_atlas.is_none() {
+            self.glyph_atlas = GlyphAtlas::new(2048);
+            if self.glyph_atlas.is_some() {
+                eprintln!("Luma glyphs: FreeType bitmap atlas 2048 px");
+            }
+        }
+        if self.glyph_atlas.as_ref().map_or(true, |atlas| atlas.full) {
+            if !self.atlas_full_logged {
+                self.atlas_full_logged = true;
+                eprintln!("Luma glyphs: bitmap atlas full; using vector outlines");
+            }
+            return None;
+        }
+        let raster = self.fonts.get_mut(&font)?.rasterize_bitmap(c, size_px)?;
+        let glyph = if raster.width == 0 || raster.height == 0 {
+            BitmapGlyph {
+                width: 0,
+                height: 0,
+                left: 0,
+                top: 0,
+                uv: [0.; 4],
+                empty: true,
+            }
+        } else {
+            let uv = self
+                .glyph_atlas
+                .as_mut()?
+                .upload(raster.width, raster.height, &raster.coverage)?;
+            BitmapGlyph {
+                width: raster.width as u16,
+                height: raster.height as u16,
+                left: raster.left,
+                top: raster.top,
+                uv,
+                empty: false,
+            }
+        };
+        self.bitmap_glyphs.insert(key, glyph);
+        Some(glyph)
+    }
+
     /// Whether idle preparation may add text runs without evicting ones it prepared earlier:
     /// a quarter of the cache stays free for what the next frames draw.
     pub fn text_cache_has_room(&self) -> bool {
         let bytes: usize = self
             .text_runs
             .values()
-            .map(|run| run.mesh.as_ref().map_or(0, |mesh| mesh.bytes))
+            .map(|run| {
+                run.mesh.as_ref().map_or(0, |mesh| mesh.bytes)
+                    + run.bitmap.as_ref().map_or(0, |quads| quads.len() * size_of::<f32>())
+            })
             .sum();
         self.text_runs.len() < TEXT_RUN_LIMIT * 3 / 4 && bytes < TEXT_GEOMETRY_BUDGET * 3 / 4
     }
@@ -871,7 +1047,10 @@ impl Renderer {
                 }
             }
         }
-        let run_bytes = |run: &TextRun| run.mesh.as_ref().map_or(0, |mesh| mesh.bytes);
+        let run_bytes = |run: &TextRun| {
+            run.mesh.as_ref().map_or(0, |mesh| mesh.bytes)
+                + run.bitmap.as_ref().map_or(0, |quads| quads.len() * size_of::<f32>())
+        };
         let mut bytes: usize = self.text_runs.values().map(run_bytes).sum();
         if bytes > TEXT_GEOMETRY_BUDGET || self.text_runs.len() > TEXT_RUN_LIMIT {
             let mut old: Vec<_> = self
@@ -1743,12 +1922,62 @@ impl Renderer {
             }
         }
         let mut vertices = Vec::new();
+        let mut bitmap_vertices: Vec<f32> = Vec::new();
+        let mut bitmap_extent: Option<[f32; 2]> = None;
         let mut missing_glyphs = 0;
         let mut failures = 0;
         let multisampled = self.stats.multisample_samples > 1;
+        #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+        let bitmap_mode =
+            viewport.scale == 1.0 && viewport.text_scale() == 1.0 && size_f == size_f.floor();
+        #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+        let bitmap_mode = false;
+        #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+        let size_px = size_f.round().max(1.) as u32;
         for (c, x, baseline, selected) in placed {
             if self.fonts[&selected].lookup_glyph_index(c) == 0 && !c.is_whitespace() {
                 missing_glyphs += 1;
+            }
+            #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+            {
+                if bitmap_mode
+                    && let Some(glyph) = self.bitmap_glyph(c, selected, size_px)
+                {
+                    if !glyph.empty && glyph.width > 0 && glyph.height > 0 {
+                        let pen_x = (origin[0] + x + 0.5).floor();
+                        let pen_base = (origin[1] + baseline + 0.5).floor();
+                        let abs_left = pen_x + glyph.left as f32;
+                        let abs_top = pen_base - glyph.top as f32;
+                        // Store vertices relative to the run origin so identical runs at
+                        // another position can share this cache entry.
+                        let left = abs_left - origin[0];
+                        let top = abs_top - origin[1];
+                        let right = left + glyph.width as f32;
+                        let bottom = top + glyph.height as f32;
+                        let uv = glyph.uv;
+                        let quad = [
+                            [left, top, uv[0], uv[1]],
+                            [right, top, uv[2], uv[1]],
+                            [left, bottom, uv[0], uv[3]],
+                            [left, bottom, uv[0], uv[3]],
+                            [right, top, uv[2], uv[1]],
+                            [right, bottom, uv[2], uv[3]],
+                        ];
+                        for [px, py, u, v] in quad {
+                            bitmap_vertices.extend_from_slice(&[
+                                px, py, u, v, color[0], color[1], color[2], color[3], 0., 0., 0.,
+                                0., -1., 0.,
+                            ]);
+                        }
+                        let rel_left = left;
+                        let rel_right = right;
+                        bitmap_extent = Some(match bitmap_extent {
+                            Some([l, r]) => [l.min(rel_left), r.max(rel_right)],
+                            None => [rel_left, rel_right],
+                        });
+                    }
+                    continue;
+                }
             }
             match self.glyph(c, selected) {
                 Ok(geometry) => {
@@ -1779,7 +2008,7 @@ impl Renderer {
                 }
             }
         }
-        let x_extent = vertices
+        let mut x_extent = vertices
             .chunks_exact(9)
             .fold(None::<[f32; 3]>, |extent, vertex| {
                 let x = vertex[0] + vertex[4];
@@ -1791,6 +2020,12 @@ impl Renderer {
                     None => [x, x, offset],
                 })
             });
+        if let Some([left, right]) = bitmap_extent {
+            x_extent = Some(match x_extent {
+                Some([l, r, offset]) => [l.min(left), r.max(right), offset],
+                None => [left, right, 0.],
+            });
+        }
         let mesh = if vertices.is_empty() {
             None
         } else {
@@ -1808,6 +2043,11 @@ impl Renderer {
             TextRun {
                 x_extent,
                 mesh,
+                bitmap: if bitmap_vertices.is_empty() {
+                    None
+                } else {
+                    Some(Arc::new(bitmap_vertices))
+                },
                 missing_glyphs,
                 failures,
                 frame: self.frame,
@@ -1817,17 +2057,41 @@ impl Renderer {
     }
 
     fn submit_text(&mut self, key: TextKey, origin: [f32; 2], tint: Color) {
-        let run = self.text_runs.get_mut(&key).unwrap();
-        run.frame = self.frame;
-        self.stats.missing_glyphs += run.missing_glyphs;
-        self.stats.glyph_failures += run.failures;
-        if let Some(mesh) = &run.mesh {
-            self.stats.text_triangles += mesh.vertices as usize / 3;
+        let (mesh_triangles, bitmap, missing_glyphs, failures) = {
+            let run = self.text_runs.get_mut(&key).unwrap();
+            run.frame = self.frame;
+            (
+                run.mesh.as_ref().map(|mesh| mesh.vertices as usize / 3),
+                run.bitmap.clone(),
+                run.missing_glyphs,
+                run.failures,
+            )
+        };
+        self.stats.missing_glyphs += missing_glyphs;
+        self.stats.glyph_failures += failures;
+        if let Some(triangles) = mesh_triangles {
+            self.stats.text_triangles += triangles;
             self.batches.push(Batch {
                 kind: BatchKind::Text { key, origin, tint },
                 clip: self.clip,
                 fade: self.fade,
             });
+        }
+        if let Some(quads) = bitmap {
+            let count = quads.len() / 14;
+            if count > 0 {
+                self.stats.font_antialiasing = "freetype grayscale bitmaps";
+                let start = self.vertices.len() / 14;
+                self.vertices.reserve(quads.len());
+                for vertex in quads.chunks_exact(14) {
+                    self.vertices.extend_from_slice(vertex);
+                    let index = self.vertices.len() - 14;
+                    self.vertices[index] += origin[0];
+                    self.vertices[index + 1] += origin[1];
+                }
+                let texture = self.glyph_atlas.as_ref().map_or(0, |atlas| atlas.texture);
+                self.paint_batch(start, count, texture, None, false, false);
+            }
         }
     }
 

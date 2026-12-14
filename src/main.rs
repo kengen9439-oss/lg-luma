@@ -12,6 +12,8 @@ mod egl_damage;
 mod feedback;
 mod font;
 mod font_metrics;
+#[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+mod freetype;
 mod gamepad;
 mod glass_backdrop;
 #[cfg(any(test, all(feature = "webos", target_os = "linux", target_arch = "arm")))]
@@ -1159,11 +1161,8 @@ fn run() -> Result<(), String> {
     attributes.set_alpha_size(8);
     attributes.set_depth_size(0);
     attributes.set_stencil_size(0);
-    // Custom TV build: request a 4K surface by default. Web apps render at
-    // devicePixelRatio 2 (3840×2160) while a 1080p native window is scaled up by the TV,
-    // which softens text. `--resolution 1080p` restores the old 1080p surface.
     let requested = options.resolution.unwrap_or(if webos {
-        Size::UHD
+        Size::HD
     } else {
         Size::new(1280, 720)
     });
@@ -1177,7 +1176,7 @@ fn run() -> Result<(), String> {
         if start_hidden {
             builder.hidden();
         }
-        if options.fullscreen {
+        if options.fullscreen || (webos && options.resolution.is_none()) {
             builder.fullscreen_desktop();
         } else if webos {
             builder.borderless();
@@ -1191,20 +1190,14 @@ fn run() -> Result<(), String> {
     let mut opened = None;
     let mut failures = Vec::new();
     // MSAA is the default on TV and desktop. The System setting is applied only at launch.
-    let mut text_config = text_rendering::Configuration::new(
+    let text_config = text_rendering::Configuration::new(
         state.preferences.text_rendering,
         std::env::var("LUMA_MSAA").ok().as_deref(),
         std::env::var("LUMA_EMBOLDEN").ok().as_deref(),
     );
-    // A 3840×2160 window with 4× MSAA stutters on the TV's Mali-G52. At 4K the
-    // analytic single-sample fringe already resolves glyph edges at panel pixels,
-    // so use it for 4K surfaces unless LUMA_MSAA explicitly overrides.
-    if webos && requested.is_4k() && std::env::var("LUMA_MSAA").is_err() {
-        text_config.sample_counts = &[0];
-    }
     eprintln!(
-        "Luma text rendering: {:?}, embolden {} px, samples {:?}",
-        text_config.mode, text_config.embolden, text_config.sample_counts
+        "Luma text rendering: {:?}, embolden {} px",
+        text_config.mode, text_config.embolden
     );
     for &samples in text_config.sample_counts {
         attributes.set_multisample_buffers(u8::from(samples > 0));

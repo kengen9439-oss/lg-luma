@@ -817,9 +817,13 @@ draws with a texture-free GLES2 shader. No SVG parser runs on the TV. The shared
 handles font outlines. Installed app PNG/JPEG/WebP artwork, wallpaper photos, tile-background
 images and the webOS installation icon remain raster assets. See [assets.md](assets.md) for licenses.
 
-TV and desktop windows default to 4× MSAA with 2×/single-sample fallbacks and 0.25 px
-small-text emboldening (a custom fork default to keep stems solid through the TV's 2×
-scale-up; `LUMA_EMBOLDEN=0` disables it). **Settings → System → Text rendering**
+TV and desktop windows default to 4× MSAA with 2×/single-sample fallbacks and no text
+emboldening, restoring the text treatment used in v2.8.0. On the webOS TV build this custom
+fork rasterizes text through the TV's `libfreetype.so.6` into hinted grayscale bitmaps (drawn
+from a 2048 px texture atlas), which matches Chromium's grayscale text rendering more closely
+at 1080p. `LUMA_FT_HINT` selects `light` (default), `normal`, `auto`, or `none`; missing glyphs,
+an unavailable library, a full atlas or non-1080p surfaces fall back to the vector text path.
+**Settings → System → Text rendering**
 offers **MSAA (default)** and **Analytic**. The `text_rendering` preference (`msaa` or `analytic`)
 is saved immediately and applies when Luma next starts because SDL selects MSAA when it creates
 the window. Missing or invalid preferences use MSAA. The setting shows a restart reminder.
@@ -933,11 +937,7 @@ calls and missing/failed artwork/glyphs. Idle screens draw on demand; VSync pace
 
 ### Rendering requests and captures
 
-This custom TV fork requests a 3840×2160 borderless surface by default (like webOS web apps at
-devicePixelRatio 2) and retains the 1920×1080 logical layout; `--resolution 1080p` restores the
-old 1080p surface. On the 4K TV surface text uses single-sample analytic coverage, because 4×
-MSAA at 3840×2160 stuttered on the TV's Mali-G52; `LUMA_MSAA=4` still forces MSAA for
-comparison. Upstream's shipping default is still 1920×1080. Drawable-aware
+The shipping default requests 1920×1080 and retains a 1920×1080 logical layout. Drawable-aware
 vector coverage follows the actual SDL framebuffer. `--resolution 4k` is an **experimental**
 native surface request, not a guaranteed panel-output mode. The TV compositor can constrain or
 rescale it. A 4K screenshot or drawable alone does not prove 1:1 panel presentation.

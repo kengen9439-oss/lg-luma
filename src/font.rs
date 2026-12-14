@@ -7,8 +7,13 @@ use geometry::lyon_tessellation::{
 use luma_vector_geometry::{self as geometry, Vertex};
 use owned_ttf_parser::{AsFaceRef, GlyphId, OutlineBuilder, OwnedFace};
 
+#[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+use crate::freetype::{FtFace, RasterGlyph};
+
 pub struct Font {
     face: OwnedFace,
+    #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+    ft: Option<FtFace>,
 }
 
 pub struct LineMetrics {
@@ -22,9 +27,23 @@ pub struct Metrics {
 
 impl Font {
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, String> {
-        OwnedFace::from_vec(bytes, 0)
-            .map(|face| Self { face })
-            .map_err(|e| e.to_string())
+        #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+        let ft = if crate::freetype::available() {
+            FtFace::new(bytes.clone())
+        } else {
+            None
+        };
+        let face = OwnedFace::from_vec(bytes, 0).map_err(|e| e.to_string())?;
+        Ok(Self {
+            face,
+            #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+            ft,
+        })
+    }
+
+    #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+    pub fn rasterize_bitmap(&mut self, character: char, size_px: u32) -> Option<RasterGlyph> {
+        self.ft.as_mut()?.rasterize(character, size_px)
     }
 
     pub fn lookup_glyph_index(&self, character: char) -> u16 {
