@@ -817,8 +817,9 @@ draws with a texture-free GLES2 shader. No SVG parser runs on the TV. The shared
 handles font outlines. Installed app PNG/JPEG/WebP artwork, wallpaper photos, tile-background
 images and the webOS installation icon remain raster assets. See [assets.md](assets.md) for licenses.
 
-TV and desktop windows default to 4× MSAA with 2×/single-sample fallbacks and no text
-emboldening, restoring the text treatment used in v2.8.0. **Settings → System → Text rendering**
+TV and desktop windows default to 4× MSAA with 2×/single-sample fallbacks and 0.25 px
+small-text emboldening (a custom fork default to keep stems solid through the TV's 2×
+scale-up; `LUMA_EMBOLDEN=0` disables it). **Settings → System → Text rendering**
 offers **MSAA (default)** and **Analytic**. The `text_rendering` preference (`msaa` or `analytic`)
 is saved immediately and applies when Luma next starts because SDL selects MSAA when it creates
 the window. Missing or invalid preferences use MSAA. The setting shows a restart reminder.

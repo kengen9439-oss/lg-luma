@@ -37,6 +37,8 @@ jobs:
             libsdl2-dev pkg-config woff2 python3-fonttools
       - name: Test feedback
         run: 'cargo test --locked feedback::'
+      - name: Test text rendering
+        run: 'cargo test --locked text_rendering::'
       - name: Generate native assets
         run: pnpm assets
       - name: Set up the webOS SDK

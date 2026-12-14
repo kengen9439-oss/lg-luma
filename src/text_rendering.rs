@@ -53,7 +53,7 @@ impl Configuration {
             _ => preference,
         };
         let (sample_counts, default_embolden): (&'static [u8], f32) = match mode {
-            TextRendering::Msaa => (&[4, 2, 0], 0.),
+            TextRendering::Msaa => (&[4, 2, 0], 0.25),
             TextRendering::Analytic => (&[0], 0.25),
         };
         Self {
@@ -72,10 +72,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn old_style_defaults_keep_no_emboldening_even_on_single_sample_fallbacks() {
+    fn default_modes_embolden_small_text_for_tv_scale_up() {
         let config = Configuration::new(TextRendering::default(), None, None);
         assert_eq!(config.sample_counts, &[4, 2, 0]);
-        assert_eq!(config.embolden, 0.);
+        assert_eq!(config.embolden, 0.25);
         let analytic = Configuration::new(TextRendering::Analytic, None, None);
         assert_eq!(analytic.sample_counts, &[0]);
         assert_eq!(analytic.embolden, 0.25);
@@ -86,7 +86,7 @@ mod tests {
         for preference in TextRendering::ALL {
             let msaa = Configuration::new(preference, Some("4"), None);
             assert_eq!(msaa.sample_counts, &[4, 2, 0]);
-            assert_eq!(msaa.embolden, 0.);
+            assert_eq!(msaa.embolden, 0.25);
             let analytic = Configuration::new(preference, Some("0"), Some("0.4"));
             assert_eq!(analytic.sample_counts, &[0]);
             assert_eq!(analytic.embolden, 0.4);

@@ -418,7 +418,7 @@ fn profile_skip(command: &Draw) -> bool {
 
 /// Stem emboldening for small text, in physical pixels per edge: thin stems get an opaque
 /// core instead of only grey edge pixels, which a TV's 2x scale-up would soften further.
-/// Full strength up to 16 physical pixels, none from 28. Zero in the default MSAA mode.
+/// Full strength up to 16 physical pixels, none from 28. Default 0.25 px in both modes.
 fn embolden(physical_size: f32, strength: f32) -> f32 {
     strength * ((28. - physical_size) / 12.).clamp(0., 1.)
 }
