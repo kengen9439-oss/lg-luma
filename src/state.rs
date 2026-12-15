@@ -4,7 +4,7 @@ use crate::model::{
     HomeWidget, INPUT_NAME_LIMIT, InputMode, Inventory, Preferences, WidgetPosition,
     clean_input_name,
 };
-use crate::text_boost::{TextSize, TextWeight};
+use crate::text_boost::{FontFamily, TextSize, TextWeight};
 use crate::text_rendering::TextRendering;
 use crate::weather::{self, Unit};
 use serde::Serialize;
@@ -35,6 +35,7 @@ pub const SMOOTH_DRAWER_FADE_SETTING: usize = 19;
 /// Interface rows for the custom TV readability boost.
 pub const TEXT_SIZE_SETTING: usize = 20;
 pub const TEXT_WEIGHT_SETTING: usize = 21;
+pub const FONT_FAMILY_SETTING: usize = 22;
 pub const APPS_COLUMNS: usize = 6;
 pub const DRAWER_PADDING: f32 = 24.;
 pub const DRAWER_NAME_TOP: f32 = 12.;
@@ -232,6 +233,7 @@ pub enum Subpage {
     TextRendering,
     TextSize,
     TextWeight,
+    FontFamily,
     WebAccess,
     WeatherIcons,
     Attributions,
@@ -1670,6 +1672,7 @@ impl State {
             Some(Subpage::RecentApps) => Target::Setting(12),
             Some(Subpage::TextSize) => Target::Setting(TEXT_SIZE_SETTING),
             Some(Subpage::TextWeight) => Target::Setting(TEXT_WEIGHT_SETTING),
+            Some(Subpage::FontFamily) => Target::Setting(FONT_FAMILY_SETTING),
             None => Target::Sidebar(self.section),
         };
         self.scroll = 0.;
@@ -2066,6 +2069,7 @@ impl State {
                     Some(Subpage::RecentApps) => crate::model::RecentAppsBehavior::ALL.len(),
                     Some(Subpage::TextSize) => TextSize::ALL.len(),
                     Some(Subpage::TextWeight) => TextWeight::ALL.len(),
+                    Some(Subpage::FontFamily) => FontFamily::ALL.len(),
                     Some(Subpage::WeatherIcons) => crate::model::WeatherIconStyle::ALL.len(),
                     Some(Subpage::InputIcons(_)) => crate::model::INPUT_ICONS.len() + 1,
                     Some(Subpage::Language) => Language::ALL.len(),
@@ -2189,6 +2193,7 @@ impl State {
                         | WEB_ACCESS_SETTING
                         | TEXT_SIZE_SETTING
                         | TEXT_WEIGHT_SETTING
+                        | FONT_FAMILY_SETTING
                 )
                     | Target::Widget(_)
                     | Target::MoveWidget(_)
@@ -3930,6 +3935,13 @@ impl State {
                         self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
                         return vec![];
                     }
+                    FONT_FAMILY_SETTING => {
+                        self.subpage = Some(Subpage::FontFamily);
+                        self.focus = Target::Choice(self.preferences.font_family.index());
+                        self.scroll = 0.;
+                        self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+                        return vec![];
+                    }
                     13 => {
                         self.subpage = Some(Subpage::AppDrawer);
                         self.focus = Target::Setting(15);
@@ -4177,6 +4189,10 @@ impl State {
                     Some(Subpage::TextWeight) => {
                         self.preferences.text_weight =
                             TextWeight::ALL[index.min(TextWeight::ALL.len() - 1)];
+                    }
+                    Some(Subpage::FontFamily) => {
+                        self.preferences.font_family =
+                            FontFamily::ALL[index.min(FontFamily::ALL.len() - 1)];
                     }
                     Some(
                         Subpage::WeatherLocation

@@ -39,6 +39,8 @@ jobs:
         run: 'cargo test --locked feedback::'
       - name: Test text rendering
         run: 'cargo test --locked text_rendering::'
+      - name: Test text boost
+        run: 'cargo test --locked text_boost::'
       - name: Generate native assets
         run: pnpm assets
       - name: Set up the webOS SDK

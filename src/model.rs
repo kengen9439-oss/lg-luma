@@ -549,6 +549,8 @@ pub struct Preferences {
     pub text_size: crate::text_boost::TextSize,
     #[serde(deserialize_with = "crate::text_boost::deserialize_weight")]
     pub text_weight: crate::text_boost::TextWeight,
+    #[serde(deserialize_with = "crate::text_boost::deserialize_family")]
+    pub font_family: crate::text_boost::FontFamily,
     /// Applied at launch. None selects the platform default, false forces full redraw.
     pub partial_redraw: Option<bool>,
     #[serde(deserialize_with = "crate::wallpaper_cycle::deserialize")]
@@ -613,6 +615,7 @@ impl Default for Preferences {
             text_rendering: crate::text_rendering::TextRendering::default(),
             text_size: crate::text_boost::TextSize::default(),
             text_weight: crate::text_boost::TextWeight::default(),
+            font_family: crate::text_boost::FontFamily::default(),
             partial_redraw: None,
             wallpaper_cycle: false,
             wallpaper_gradient: true,

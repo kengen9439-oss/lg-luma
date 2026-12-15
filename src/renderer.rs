@@ -255,6 +255,7 @@ impl Drop for GlyphAtlas {
 struct TextKey {
     text: String,
     weight: u16,
+    family: u8,
     // Logical size, tracking, line height, available width and height.
     layout: [u32; 5],
     flags: u8,
@@ -1728,6 +1729,7 @@ impl Renderer {
         TextKey {
             text: text.into(),
             weight: style.weight,
+            family: crate::text_boost::active_family().index() as u8,
             layout: [
                 size_f.to_bits(),
                 style.tracking.to_bits(),
@@ -1800,14 +1802,21 @@ impl Renderer {
         // Preserve the view's optical-font choice even if quantization crosses
         // the 32px threshold. The choice is also part of the run cache key.
         let font_id = style.weight + if style.size >= 32. { 1000 } else { 0 };
-        let cjk_id = if style.weight >= 600 {
-            2600
+        let family = crate::text_boost::active_family();
+        let cjk_weight = if style.weight >= 600 {
+            600
         } else if style.weight >= 500 {
-            2500
+            500
         } else {
-            2400
+            400
         };
-        let hangul_id = cjk_id + 1000;
+        let noto_cjk_id = 2000 + cjk_weight;
+        let family_cjk_id = if family == crate::text_boost::FontFamily::Noto {
+            noto_cjk_id
+        } else {
+            10_000 + (family.index() as u16 - 1) * 1000 + cjk_weight
+        };
+        let hangul_id = 3000 + cjk_weight;
         if !self.ensure_font(font_id) {
             self.stats.glyph_failures += text.chars().count();
             return;
@@ -1823,8 +1832,16 @@ impl Renderer {
             }
         }
         // Each fallback loads only when a run needs it, so Korean text never
-        // pulls in the larger Chinese font and vice versa.
-        let cjk_ready = needs_cjk && self.ensure_font(cjk_id);
+        // pulls in the larger Chinese font and vice versa. A selected CJK family
+        // falls back to Noto when its file is missing or lacks a character.
+        let mut cjk_id = family_cjk_id;
+        let mut cjk_ready = needs_cjk && self.ensure_font(cjk_id);
+        if needs_cjk && !cjk_ready && cjk_id != noto_cjk_id {
+            cjk_id = noto_cjk_id;
+            cjk_ready = self.ensure_font(cjk_id);
+        }
+        let noto_ready =
+            needs_cjk && cjk_id != noto_cjk_id && self.ensure_font(noto_cjk_id);
         let hangul_ready = needs_hangul && self.ensure_font(hangul_id);
         let fonts = &self.fonts;
         let choose_font = |c: char| {
@@ -1832,6 +1849,10 @@ impl Renderer {
                 font_id
             } else if is_hangul(c) {
                 if hangul_ready { hangul_id } else { font_id }
+            } else if cjk_ready && fonts[&cjk_id].lookup_glyph_index(c) != 0 {
+                cjk_id
+            } else if noto_ready && fonts[&noto_cjk_id].lookup_glyph_index(c) != 0 {
+                noto_cjk_id
             } else if cjk_ready {
                 cjk_id
             } else {
@@ -3240,7 +3261,55 @@ fn is_hangul(c: char) -> bool {
 }
 
 fn load_font(directory: &Path, id: u16) -> Result<Font, String> {
-    let name = if id >= 3000 {
+    let name = if id >= 10_000 {
+        let slot = (id - 10_000) / 1000 + 1;
+        let weight = id % 1000;
+        let Some(family) = crate::text_boost::FontFamily::from_slot(slot) else {
+            return Err(format!("Font id {id}: unknown family"));
+        };
+        let candidates: Vec<&str> = if family == crate::text_boost::FontFamily::Lxgw {
+            vec!["400"]
+        } else {
+            let requested = match weight {
+                600 => "600",
+                500 => "500",
+                _ => "400",
+            };
+            let mut list = vec![requested];
+            for fallback in ["500", "400", "600"] {
+                if !list.contains(&fallback) {
+                    list.push(fallback);
+                }
+            }
+            list
+        };
+        let mut found = None;
+        for candidate in candidates {
+            let name = format!("font-{}-{}.ttf", family.file_key(), candidate);
+            let path = directory.join(&name);
+            if path.is_file() {
+                found = Some((name, path));
+                break;
+            }
+        }
+        let Some((name, path)) = found else {
+            return Err(format!(
+                "Font {}: missing extra family files. Copy fonts to assets.",
+                directory.join(format!("font-{}-*.ttf", family.file_key())).display()
+            ));
+        };
+        let started = Instant::now();
+        let bytes = std::fs::read(&path)
+            .map_err(|e| format!("Font {}: {e}.", path.display()))?;
+        let font = Font::from_bytes(bytes).map_err(|e| format!("Font {}: {e}", path.display()))?;
+        if cfg!(feature = "webos") {
+            eprintln!(
+                "Luma font: {name} loaded in {} ms",
+                started.elapsed().as_millis()
+            );
+        }
+        return Ok(font);
+    } else if id >= 3000 {
         format!("font-kr-{}.ttf", id - 3000)
     } else if id >= 2000 {
         format!("font-cjk-{}.ttf", id - 2000)

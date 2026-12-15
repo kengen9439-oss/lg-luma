@@ -61,6 +61,82 @@ impl TextWeight {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FontFamily {
+    #[default]
+    Noto,
+    Sarasa,
+    Harmony,
+    MiSans,
+    PuHuiTi,
+    Lxgw,
+}
+
+impl FontFamily {
+    pub const ALL: [Self; 6] = [
+        Self::Noto,
+        Self::Sarasa,
+        Self::Harmony,
+        Self::MiSans,
+        Self::PuHuiTi,
+        Self::Lxgw,
+    ];
+
+    pub fn index(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|option| *option == self)
+            .unwrap_or(0)
+    }
+
+    pub fn file_key(self) -> &'static str {
+        match self {
+            Self::Noto => "noto",
+            Self::Sarasa => "sarasa",
+            Self::Harmony => "harmony",
+            Self::MiSans => "misans",
+            Self::PuHuiTi => "puhui",
+            Self::Lxgw => "lxgw",
+        }
+    }
+
+    pub fn from_slot(slot: u16) -> Option<Self> {
+        match slot {
+            1 => Some(Self::Sarasa),
+            2 => Some(Self::Harmony),
+            3 => Some(Self::MiSans),
+            4 => Some(Self::PuHuiTi),
+            5 => Some(Self::Lxgw),
+            _ => None,
+        }
+    }
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Noto => "fontNoto",
+            Self::Sarasa => "fontSarasa",
+            Self::Harmony => "fontHarmony",
+            Self::MiSans => "fontMiSans",
+            Self::PuHuiTi => "fontPuHuiTi",
+            Self::Lxgw => "fontLxgw",
+        }
+    }
+}
+
+pub fn deserialize_family<'de, D: Deserializer<'de>>(deserializer: D) -> Result<FontFamily, D::Error> {
+    Ok(
+        match serde_json::Value::deserialize(deserializer)?.as_str() {
+            Some("sarasa") => FontFamily::Sarasa,
+            Some("harmony") => FontFamily::Harmony,
+            Some("misans") => FontFamily::MiSans,
+            Some("puhuiti") => FontFamily::PuHuiTi,
+            Some("lxgw") => FontFamily::Lxgw,
+            _ => FontFamily::Noto,
+        },
+    )
+}
+
 pub fn deserialize_size<'de, D: Deserializer<'de>>(deserializer: D) -> Result<TextSize, D::Error> {
     Ok(
         match serde_json::Value::deserialize(deserializer)?.as_str() {
@@ -83,16 +159,20 @@ pub fn deserialize_weight<'de, D: Deserializer<'de>>(deserializer: D) -> Result<
 }
 
 thread_local! {
-    static ACTIVE: Cell<(TextSize, TextWeight)> =
-        const { Cell::new((TextSize::Large, TextWeight::Bold)) };
+    static ACTIVE: Cell<(TextSize, TextWeight, FontFamily)> =
+        const { Cell::new((TextSize::Large, TextWeight::Bold, FontFamily::Noto)) };
 }
 
-pub fn set_active(size: TextSize, weight: TextWeight) {
-    ACTIVE.with(|active| active.set((size, weight)));
+pub fn set_active(size: TextSize, weight: TextWeight, family: FontFamily) {
+    ACTIVE.with(|active| active.set((size, weight, family)));
+}
+
+pub fn active_family() -> FontFamily {
+    ACTIVE.with(|active| active.get().2)
 }
 
 pub fn boost_size(size: f32) -> f32 {
-    let (level, _) = ACTIVE.with(|active| active.get());
+    let (level, _, _) = ACTIVE.with(|active| active.get());
     let delta = match level {
         TextSize::Standard => 0.,
         TextSize::Large => match size {
@@ -118,7 +198,7 @@ pub fn boost_size(size: f32) -> f32 {
 }
 
 pub fn boost_weight(weight: u16) -> u16 {
-    let (_, level) = ACTIVE.with(|active| active.get());
+    let (_, level, _) = ACTIVE.with(|active| active.get());
     match level {
         TextWeight::Standard => weight,
         TextWeight::Bold => match weight {
@@ -148,7 +228,7 @@ mod tests {
 
     #[test]
     fn defaults_keep_the_previous_boost() {
-        set_active(TextSize::default(), TextWeight::default());
+        set_active(TextSize::default(), TextWeight::default(), FontFamily::default());
         assert_eq!(TextSize::default(), TextSize::Large);
         assert_eq!(TextWeight::default(), TextWeight::Bold);
         assert_eq!(boost_size(14.4), 16.6);
@@ -161,14 +241,15 @@ mod tests {
 
     #[test]
     fn standard_and_bolder_levels_change_both_axes() {
-        set_active(TextSize::Standard, TextWeight::Standard);
+        set_active(TextSize::Standard, TextWeight::Standard, FontFamily::Noto);
         assert_eq!(boost_size(18.4), 18.4);
         assert_eq!(boost_weight(400), 400);
-        set_active(TextSize::Huge, TextWeight::Bolder);
+        set_active(TextSize::Huge, TextWeight::Bolder, FontFamily::Sarasa);
         assert!(boost_size(14.4) > 19.);
         assert_eq!(boost_weight(400), 600);
         assert_eq!(boost_weight(600), 800);
-        set_active(TextSize::Large, TextWeight::Bold);
+        assert_eq!(active_family(), FontFamily::Sarasa);
+        set_active(TextSize::Large, TextWeight::Bold, FontFamily::Noto);
     }
 
     #[test]

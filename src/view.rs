@@ -574,7 +574,11 @@ pub fn recents_replaces_page(state: &State) -> bool {
 }
 
 pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
-    crate::text_boost::set_active(state.preferences.text_size, state.preferences.text_weight);
+    crate::text_boost::set_active(
+        state.preferences.text_size,
+        state.preferences.text_weight,
+        state.preferences.font_family,
+    );
     let mut out = Scene::new();
     if let Some((previous, start)) = &state.previous_background {
         out.image(
@@ -3121,6 +3125,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::TextRendering) => language.t("textRendering"),
                 Some(Subpage::TextSize) => language.t("textSize"),
                 Some(Subpage::TextWeight) => language.t("textWeight"),
+                Some(Subpage::FontFamily) => language.t("fontFamily"),
                 Some(Subpage::WebAccess) => language.t("webAccess"),
                 Some(Subpage::Attributions) => language.t("attributions"),
                 _ => "",
@@ -3448,6 +3453,16 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     )
                 })
                 .collect(),
+            Subpage::FontFamily => crate::text_boost::FontFamily::ALL
+                .into_iter()
+                .map(|family| {
+                    (
+                        language.t(family.label_key()),
+                        None,
+                        family == state.preferences.font_family,
+                    )
+                })
+                .collect(),
         };
         for (index, (title, description, selected)) in options.into_iter().enumerate() {
             let h = if description.is_some() { 90.7 } else { 72. };
@@ -3551,6 +3566,13 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     "textWeight",
                     "text-cursor-input",
                     Some(language.t(state.preferences.text_weight.label_key())),
+                    true,
+                ),
+                (
+                    crate::state::FONT_FAMILY_SETTING,
+                    "fontFamily",
+                    "type",
+                    Some(language.t(state.preferences.font_family.label_key())),
                     true,
                 ),
             ]
