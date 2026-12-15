@@ -4,6 +4,7 @@ use crate::model::{
     HomeWidget, INPUT_NAME_LIMIT, InputMode, Inventory, Preferences, WidgetPosition,
     clean_input_name,
 };
+use crate::text_boost::{TextSize, TextWeight};
 use crate::text_rendering::TextRendering;
 use crate::weather::{self, Unit};
 use serde::Serialize;
@@ -31,6 +32,9 @@ pub const SETTINGS_LIST_BOTTOM_PADDING: f32 = 48.;
 pub const TV_INPUT_ROW: usize = 18;
 /// App drawer row: the grid turns opaque before the motion ends (smooth_drawer_fade).
 pub const SMOOTH_DRAWER_FADE_SETTING: usize = 19;
+/// Interface rows for the custom TV readability boost.
+pub const TEXT_SIZE_SETTING: usize = 20;
+pub const TEXT_WEIGHT_SETTING: usize = 21;
 pub const APPS_COLUMNS: usize = 6;
 pub const DRAWER_PADDING: f32 = 24.;
 pub const DRAWER_NAME_TOP: f32 = 12.;
@@ -226,6 +230,8 @@ pub enum Subpage {
     AppDrawer,
     RecentApps,
     TextRendering,
+    TextSize,
+    TextWeight,
     WebAccess,
     WeatherIcons,
     Attributions,
@@ -1662,6 +1668,8 @@ impl State {
             Some(Subpage::WebAccess) => Target::Setting(WEB_ACCESS_SETTING),
             Some(Subpage::AppDrawer) => Target::Setting(13),
             Some(Subpage::RecentApps) => Target::Setting(12),
+            Some(Subpage::TextSize) => Target::Setting(TEXT_SIZE_SETTING),
+            Some(Subpage::TextWeight) => Target::Setting(TEXT_WEIGHT_SETTING),
             None => Target::Sidebar(self.section),
         };
         self.scroll = 0.;
@@ -2056,6 +2064,8 @@ impl State {
                         | Subpage::AppDrawerStyle,
                     ) => 2,
                     Some(Subpage::RecentApps) => crate::model::RecentAppsBehavior::ALL.len(),
+                    Some(Subpage::TextSize) => TextSize::ALL.len(),
+                    Some(Subpage::TextWeight) => TextWeight::ALL.len(),
                     Some(Subpage::WeatherIcons) => crate::model::WeatherIconStyle::ALL.len(),
                     Some(Subpage::InputIcons(_)) => crate::model::INPUT_ICONS.len() + 1,
                     Some(Subpage::Language) => Language::ALL.len(),
@@ -2169,7 +2179,17 @@ impl State {
             }
             if matches!(
                 self.focus,
-                Target::Setting(0 | 1 | 4 | 7 | 10 | 13 | 15 | WEB_ACCESS_SETTING)
+                Target::Setting(
+                    0 | 1
+                        | 4
+                        | 7
+                        | 10
+                        | 13
+                        | 15
+                        | WEB_ACCESS_SETTING
+                        | TEXT_SIZE_SETTING
+                        | TEXT_WEIGHT_SETTING
+                )
                     | Target::Widget(_)
                     | Target::MoveWidget(_)
                     | Target::InputMode(_)
@@ -3896,6 +3916,20 @@ impl State {
                     SMOOTH_DRAWER_FADE_SETTING => {
                         self.preferences.smooth_drawer_fade = !self.preferences.smooth_drawer_fade
                     }
+                    TEXT_SIZE_SETTING => {
+                        self.subpage = Some(Subpage::TextSize);
+                        self.focus = Target::Choice(self.preferences.text_size.index());
+                        self.scroll = 0.;
+                        self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+                        return vec![];
+                    }
+                    TEXT_WEIGHT_SETTING => {
+                        self.subpage = Some(Subpage::TextWeight);
+                        self.focus = Target::Choice(self.preferences.text_weight.index());
+                        self.scroll = 0.;
+                        self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+                        return vec![];
+                    }
                     13 => {
                         self.subpage = Some(Subpage::AppDrawer);
                         self.focus = Target::Setting(15);
@@ -4135,6 +4169,14 @@ impl State {
                             self.preferences.text_rendering = mode;
                             self.notify(self.preferences.language.t("textRenderingRestart"));
                         }
+                    }
+                    Some(Subpage::TextSize) => {
+                        self.preferences.text_size =
+                            TextSize::ALL[index.min(TextSize::ALL.len() - 1)];
+                    }
+                    Some(Subpage::TextWeight) => {
+                        self.preferences.text_weight =
+                            TextWeight::ALL[index.min(TextWeight::ALL.len() - 1)];
                     }
                     Some(
                         Subpage::WeatherLocation

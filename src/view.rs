@@ -97,7 +97,7 @@ impl Assets {
         let advances = self.metrics.get(&key);
         let fallback = self.metrics.get(if style.weight >= 600 {
             "fallback-600"
-        } else if style.weight >= 450 {
+        } else if style.weight >= 500 {
             "fallback-500"
         } else {
             "fallback-400"
@@ -156,7 +156,7 @@ impl Assets {
         let advances = self.metrics.get(&key);
         let fallback = self.metrics.get(if style.weight >= 600 {
             "fallback-600"
-        } else if style.weight >= 450 {
+        } else if style.weight >= 500 {
             "fallback-500"
         } else {
             "fallback-400"
@@ -562,31 +562,10 @@ fn c(rgb: u32, alpha: f32) -> Color {
         alpha,
     ]
 }
-/// Custom TV readability boost: enlarge small/medium UI text and step weights up so labels
-/// stay legible at couch distance on 1080p.
-fn boosted_weight(weight: u16) -> u16 {
-    match weight {
-        0..=399 => 450,
-        400..=449 => 500,
-        450..=499 => 550,
-        500..=549 => 600,
-        550..=599 => 600,
-        600..=649 => 650,
-        _ => 800,
-    }
-}
-
 fn text(size: f32, weight: u16, tracking: f32) -> TextStyle {
-    let (size, weight) = if size <= 15.5 {
-        (size + 2.2, boosted_weight(weight))
-    } else if size <= 20.5 {
-        (size + 1.8, boosted_weight(weight))
-    } else if size <= 26.5 {
-        (size + 1.2, boosted_weight(weight))
-    } else {
-        (size, weight)
-    };
-    TextStyle::new(size).weight(weight).tracking(tracking)
+    TextStyle::new(crate::text_boost::boost_size(size))
+        .weight(crate::text_boost::boost_weight(weight))
+        .tracking(tracking)
 }
 
 /// Fully shown Recents is drawn instead of the page, which is then not part of the scene.
@@ -595,6 +574,7 @@ pub fn recents_replaces_page(state: &State) -> bool {
 }
 
 pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
+    crate::text_boost::set_active(state.preferences.text_size, state.preferences.text_weight);
     let mut out = Scene::new();
     if let Some((previous, start)) = &state.previous_background {
         out.image(
@@ -3139,6 +3119,8 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::AppDrawer) => language.t("appDrawer"),
                 Some(Subpage::RecentApps) => language.t("recentApps"),
                 Some(Subpage::TextRendering) => language.t("textRendering"),
+                Some(Subpage::TextSize) => language.t("textSize"),
+                Some(Subpage::TextWeight) => language.t("textWeight"),
                 Some(Subpage::WebAccess) => language.t("webAccess"),
                 Some(Subpage::Attributions) => language.t("attributions"),
                 _ => "",
@@ -3446,6 +3428,26 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     )
                 })
                 .collect(),
+            Subpage::TextSize => crate::text_boost::TextSize::ALL
+                .into_iter()
+                .map(|size| {
+                    (
+                        language.t(size.label_key()),
+                        None,
+                        size == state.preferences.text_size,
+                    )
+                })
+                .collect(),
+            Subpage::TextWeight => crate::text_boost::TextWeight::ALL
+                .into_iter()
+                .map(|weight| {
+                    (
+                        language.t(weight.label_key()),
+                        None,
+                        weight == state.preferences.text_weight,
+                    )
+                })
+                .collect(),
         };
         for (index, (title, description, selected)) in options.into_iter().enumerate() {
             let h = if description.is_some() { 90.7 } else { 72. };
@@ -3536,6 +3538,20 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                         language.t("stateOff")
                     }),
                     false,
+                ),
+                (
+                    crate::state::TEXT_SIZE_SETTING,
+                    "textSize",
+                    "type",
+                    Some(language.t(state.preferences.text_size.label_key())),
+                    true,
+                ),
+                (
+                    crate::state::TEXT_WEIGHT_SETTING,
+                    "textWeight",
+                    "text-cursor-input",
+                    Some(language.t(state.preferences.text_weight.label_key())),
+                    true,
                 ),
             ]
             .into_iter()

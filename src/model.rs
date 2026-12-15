@@ -544,6 +544,11 @@ pub struct Preferences {
     /// Applied at launch because MSAA is selected when SDL creates the GL window.
     #[serde(deserialize_with = "crate::text_rendering::deserialize")]
     pub text_rendering: crate::text_rendering::TextRendering,
+    /// Readability boost in the shared view text helper.
+    #[serde(deserialize_with = "crate::text_boost::deserialize_size")]
+    pub text_size: crate::text_boost::TextSize,
+    #[serde(deserialize_with = "crate::text_boost::deserialize_weight")]
+    pub text_weight: crate::text_boost::TextWeight,
     /// Applied at launch. None selects the platform default, false forces full redraw.
     pub partial_redraw: Option<bool>,
     #[serde(deserialize_with = "crate::wallpaper_cycle::deserialize")]
@@ -606,6 +611,8 @@ impl Default for Preferences {
             temperature_unit: Unit::Celsius,
             language: Language::En,
             text_rendering: crate::text_rendering::TextRendering::default(),
+            text_size: crate::text_boost::TextSize::default(),
+            text_weight: crate::text_boost::TextWeight::default(),
             partial_redraw: None,
             wallpaper_cycle: false,
             wallpaper_gradient: true,

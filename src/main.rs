@@ -37,6 +37,7 @@ mod sdl_events;
 mod state;
 mod storage;
 mod text_input;
+mod text_boost;
 mod text_rendering;
 #[path = "tile-editor.rs"]
 mod tile_editor;

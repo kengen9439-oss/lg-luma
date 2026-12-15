@@ -1802,7 +1802,7 @@ impl Renderer {
         let font_id = style.weight + if style.size >= 32. { 1000 } else { 0 };
         let cjk_id = if style.weight >= 600 {
             2600
-        } else if style.weight >= 450 {
+        } else if style.weight >= 500 {
             2500
         } else {
             2400
