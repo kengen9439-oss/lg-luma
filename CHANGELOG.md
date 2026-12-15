@@ -1,5 +1,13 @@
 # lg-luma
 
+## 3.18.0
+
+### Minor Changes
+
+- ed14bd1: Show AV inputs reported by the TV alongside HDMI, with the same custom names, icons and visibility settings.
+- b11473f: Web access shows a live picture of the TV above the settings, and a remote under it controls Luma: arrows, OK, Back, Home, Options, a tap on the picture, the TV's inputs and the computer keyboard.
+- 7db079e: Web access can control the whole TV: turn on **Control the whole TV** in Settings → System → Phone & computer and allow Luma once on the TV. The page's remote then works in every app and adds volume, mute, play/pause, typing into the focused field, screen off, a sleep timer and power off, through the TV's own remote-app interface.
+
 ## 3.17.0
 
 ### Minor Changes
