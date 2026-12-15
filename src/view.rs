@@ -95,7 +95,9 @@ impl Assets {
             style.weight
         );
         let advances = self.metrics.get(&key);
-        let fallback = self.metrics.get(if style.weight >= 500 {
+        let fallback = self.metrics.get(if style.weight >= 600 {
+            "fallback-600"
+        } else if style.weight >= 450 {
             "fallback-500"
         } else {
             "fallback-400"
@@ -152,7 +154,9 @@ impl Assets {
             style.weight
         );
         let advances = self.metrics.get(&key);
-        let fallback = self.metrics.get(if style.weight >= 500 {
+        let fallback = self.metrics.get(if style.weight >= 600 {
+            "fallback-600"
+        } else if style.weight >= 450 {
             "fallback-500"
         } else {
             "fallback-400"
@@ -558,7 +562,30 @@ fn c(rgb: u32, alpha: f32) -> Color {
         alpha,
     ]
 }
+/// Custom TV readability boost: enlarge small/medium UI text and step weights up so labels
+/// stay legible at couch distance on 1080p.
+fn boosted_weight(weight: u16) -> u16 {
+    match weight {
+        0..=399 => 450,
+        400..=449 => 500,
+        450..=499 => 550,
+        500..=549 => 600,
+        550..=599 => 600,
+        600..=649 => 650,
+        _ => 800,
+    }
+}
+
 fn text(size: f32, weight: u16, tracking: f32) -> TextStyle {
+    let (size, weight) = if size <= 15.5 {
+        (size + 2.2, boosted_weight(weight))
+    } else if size <= 20.5 {
+        (size + 1.8, boosted_weight(weight))
+    } else if size <= 26.5 {
+        (size + 1.2, boosted_weight(weight))
+    } else {
+        (size, weight)
+    };
     TextStyle::new(size).weight(weight).tracking(tracking)
 }
 
@@ -5473,7 +5500,7 @@ mod tests {
                             "{language:?}: {expected} wraps at {}px (needs {measured}px)",
                             rect.w
                         );
-                        assert_eq!(style.size, 24.);
+                        assert_eq!(style.size, 25.2);
                         let button = scene.controls.last().unwrap().rect;
                         assert_eq!(button.x + button.w, 1836.);
                         assert_eq!(button.h, 64.);
@@ -5603,6 +5630,13 @@ mod tests {
                 ),
                 (
                     "fallback-500".into(),
+                    crate::font_metrics::Advances::Individual(BTreeMap::from([
+                        ('界', 1.),
+                        ('한', 1.),
+                    ])),
+                ),
+                (
+                    "fallback-600".into(),
                     crate::font_metrics::Advances::Individual(BTreeMap::from([
                         ('界', 1.),
                         ('한', 1.),
@@ -5939,8 +5973,8 @@ mod tests {
                     assert_eq!(assets.lines(&label, style, rect.w), 1);
                     assert!(rect.h + 0.001 >= style.size * style.line_height);
                     if is_date {
-                        assert_eq!(style.size, 18.4);
-                        assert_eq!(style.weight, 600);
+                        assert_eq!(style.size, 20.2);
+                        assert_eq!(style.weight, 650);
                         assert_eq!(style.tracking, 0.12);
                     } else {
                         assert_eq!(style.weight, 500);

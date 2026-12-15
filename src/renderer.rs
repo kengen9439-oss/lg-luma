@@ -1800,7 +1800,13 @@ impl Renderer {
         // Preserve the view's optical-font choice even if quantization crosses
         // the 32px threshold. The choice is also part of the run cache key.
         let font_id = style.weight + if style.size >= 32. { 1000 } else { 0 };
-        let cjk_id = if style.weight >= 500 { 2500 } else { 2400 };
+        let cjk_id = if style.weight >= 600 {
+            2600
+        } else if style.weight >= 450 {
+            2500
+        } else {
+            2400
+        };
         let hangul_id = cjk_id + 1000;
         if !self.ensure_font(font_id) {
             self.stats.glyph_failures += text.chars().count();

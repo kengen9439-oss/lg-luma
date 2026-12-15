@@ -39,10 +39,10 @@ def fallback(path, keep, family, prefix):
     subsetter.populate(unicodes=[codepoint for codepoint in font.getBestCmap() if keep(codepoint)])
     subsetter.subset(font)
     advances_by_weight = {}
-    for weight in (400, 500):
+    for weight in (400, 500, 600):
         instance = instantiateVariableFont(font, {"wght": weight}, inplace=False)
         # Derived subsets use their own family name while retaining copyright/license tables.
-        style = "Regular" if weight == 400 else "Medium"
+        style = {400: "Regular", 500: "Medium", 600: "SemiBold"}[weight]
         for name_id, value in [(1, family), (2, style), (4, f"{family} {style}"),
                                (6, f"{family.replace(' ', '')}-{style}"), (16, family), (17, style)]:
             instance["name"].setName(value, name_id, 3, 1, 0x409)
@@ -69,6 +69,6 @@ cjk = fallback(sys.argv[2],
                "Luma CJK", "font-cjk")
 # Noto Sans SC carries no Hangul syllables; Korean comes from Noto Sans KR.
 hangul = fallback(sys.argv[3], is_hangul, "Luma KR", "font-kr")
-for weight in (400, 500):
+for weight in (400, 500, 600):
     metrics[f"fallback-{weight}"] = advance_ranges({**cjk[weight], **hangul[weight]})
 (directory / "font-metrics.json").write_text(json.dumps(metrics, ensure_ascii=False, separators=(",", ":")), encoding="utf8")

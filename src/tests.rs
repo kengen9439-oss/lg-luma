@@ -1404,7 +1404,7 @@ fn system_version_is_inside_the_update_status_card_without_a_separate_row() {
     assert!(system.draw.iter().any(|draw| matches!(
         draw,
         crate::renderer::Draw::Text(label, _, style, color, _)
-            if label == "Current version: test" && style.size == 20.8 && style.weight == 450 && color[3] == 0.73
+            if label == "Current version: test" && style.size == 22.0 && style.weight == 550 && color[3] == 0.73
     )));
     assert_eq!(state.hit_test(&system.controls, 900., 200.), None);
     state.focus = Target::Sidebar(crate::state::SYSTEM_SECTION);
@@ -2322,7 +2322,7 @@ fn settings_order_language_sort_and_shortcut_empty_card() {
             && *radius == 20. && color[3] == 0.96
     )));
     assert!(empty.draw.iter().any(|draw| matches!(draw,
-        Draw::Text(label, _, style, ..) if label == state.preferences.language.t("noTiles") && style.size == 24.
+        Draw::Text(label, _, style, ..) if label == state.preferences.language.t("noTiles") && style.size == 25.2
     )));
     assert!(empty.draw.iter().any(|draw| matches!(draw,
         Draw::Text(label, ..) if label == "Press Configure to add your first shortcut."
@@ -3459,7 +3459,7 @@ fn clock_stays_readable_with_combined_greeting_and_no_input_descriptions() {
             state.preferences.show_seconds,
         );
         assert!(rendered.draw.iter().any(|draw| matches!(draw,
-            Draw::Text(text, rect, style, ..) if text == &label && style.size == 24. && rect.h >= 24.
+            Draw::Text(text, rect, style, ..) if text == &label && style.size == 25.2 && rect.h >= 24.
         )));
         let input = &state.inventory.inputs[0];
         let description = view::input_status(

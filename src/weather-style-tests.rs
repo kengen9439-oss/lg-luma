@@ -976,14 +976,14 @@ fn weather_grid_keeps_original_temperature_typography_and_spacing() {
             .unwrap();
         let expected_size = match weather_style {
             WeatherStyle::Compact => 88.,
-            WeatherStyle::OneLine => 26.,
+            WeatherStyle::OneLine => 27.2,
             _ => 112.,
         };
         assert_eq!(font.size, expected_size);
         assert_eq!(
             font.weight,
             if weather_style == WeatherStyle::OneLine {
-                450
+                550
             } else {
                 500
             }
