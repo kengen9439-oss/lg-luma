@@ -231,9 +231,9 @@ mod tests {
         set_active(TextSize::default(), TextWeight::default(), FontFamily::default());
         assert_eq!(TextSize::default(), TextSize::Large);
         assert_eq!(TextWeight::default(), TextWeight::Bold);
-        assert_eq!(boost_size(14.4), 16.6);
-        assert_eq!(boost_size(18.4), 20.2);
-        assert_eq!(boost_size(24.), 25.2);
+        assert!((boost_size(14.4) - 16.6).abs() < 0.001);
+        assert!((boost_size(18.4) - 20.2).abs() < 0.001);
+        assert!((boost_size(24.) - 25.2).abs() < 0.001);
         assert_eq!(boost_size(90.4), 90.4);
         assert_eq!(boost_weight(400), 500);
         assert_eq!(boost_weight(600), 650);
