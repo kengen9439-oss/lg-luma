@@ -765,7 +765,22 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
             out.modal = parent_modal;
         }
     }
-    if let Some((notice, _)) = &state.notice {
+    if let Some(status) = &state.opening {
+        let style = text(25., 600, 0.);
+        let mut label = state.preferences.language.t("opening").to_owned();
+        if !status.title.is_empty() {
+            label.push(' ');
+            label.push_str(&status.title.chars().take(18).collect::<String>());
+        }
+        if status.seconds > 0 {
+            label.push_str(&format!("   {}s", status.seconds));
+        }
+        let width = (assets.width(&label, style).ceil() + 72.).clamp(240., 1490.);
+        let rect = Rect::new((960. - width / 2.).round(), 134., width, 70.);
+        out.shape(rect, 35., c(0x12151d, 0.96));
+        out.shape(Rect::new(rect.x + 20., 162., 14., 14.), 7., c(0x70e1bb, 1.));
+        out.text(label, Rect::new(rect.x + 39., 151., width - 58., 42.), style, WHITE, true);
+    } else if let Some((notice, _)) = &state.notice {
         toast(&mut out, state, assets, notice);
     }
     out

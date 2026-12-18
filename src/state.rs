@@ -313,6 +313,7 @@ pub struct State {
     /// System action consumed by the SDL loop, with disk work delegated to artwork's worker.
     pub reset_icon_cache: bool,
     pub launching: bool,
+    pub opening: Option<crate::feedback::Opening>,
     pub uninstalling: Option<String>,
     pub notice: Option<(String, Instant)>,
     pub error: Option<String>,
@@ -385,6 +386,7 @@ impl State {
             reload_artwork: false,
             reset_icon_cache: false,
             launching: false,
+            opening: None,
             uninstalling: None,
             notice: None,
             error: None,
@@ -517,6 +519,9 @@ impl State {
 
     pub fn tick(&mut self) {
         let now = Instant::now();
+        if let Some(status) = &mut self.opening {
+            self.dirty |= status.tick(now);
+        }
         let goal = if self.page == Page::Apps { 1. } else { 0. };
         let dt = now
             .duration_since(self.drawer_updated)

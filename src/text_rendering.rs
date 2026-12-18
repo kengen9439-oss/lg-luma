@@ -76,8 +76,29 @@ pub fn bitmap_size(size: f32, scale: f32) -> Option<u32> {
         .then_some(pixels as u32)
 }
 
+/// Gentle, symmetric contrast for small grayscale masks. Preserve the
+/// stroke midpoint and leave full coverage and transparent pixels exact.
+#[cfg(any(test, all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+pub fn edge_contrast(alpha: u8) -> u8 {
+    let x = i32::from(alpha);
+    (x + x * (255 - x) * (2 * x - 255) / (2 * 255 * 255)) as u8
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mask_contrast_keeps_fine_strokes_and_monotonic_edges() {
+        assert_eq!(super::edge_contrast(0), 0);
+        assert_eq!(super::edge_contrast(128), 128);
+        assert!(super::edge_contrast(200) > 200);
+        for n in 0..255u8 {
+            let v = super::edge_contrast(n);
+            assert!(v <= super::edge_contrast(n + 1));
+            assert_eq!(v, 255 - super::edge_contrast(255 - n));
+            assert!(v.abs_diff(n) <= 13);
+        }
+    }
+
     #[test]
     fn native_bitmap_density_preserves_half_steps() {
         assert_eq!(super::bitmap_size(21., 1.), Some(21));

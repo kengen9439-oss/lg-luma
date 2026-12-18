@@ -1,4 +1,4 @@
-//! Blocking platform work runs on one worker, never in the SDL/UI thread.
+//! Blocking platform work runs on workers, never in the SDL/UI thread.
 //! TV calls originate from this native executable's LS2 connection, not a CLI
 //! process trying to impersonate its application identity.
 use crate::{
@@ -272,6 +272,7 @@ pub enum Response {
 
 pub struct Platform {
     sender: mpsc::Sender<Request>,
+    launch_sender: mpsc::Sender<String>,
     pub receiver: mpsc::Receiver<Response>,
     pub webos: bool,
     input_changed: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -281,6 +282,20 @@ impl Platform {
     pub fn new(webos: bool) -> Self {
         let (sender, requests) = mpsc::channel();
         let (responses, receiver) = mpsc::channel();
+        // On a cold B1, Home is already interactive while SAM is waiting
+        // for WebAppMgr. Never queue launches behind inventory/USB requests.
+        let (launch_sender, launches) = mpsc::channel::<String>();
+        let launched = responses.clone();
+        thread::spawn(move || {
+            while let Ok(id) = launches.recv() {
+                let start = std::time::Instant::now();
+                let result = launch(&id, webos);
+                eprintln!("Luma launch: {id}, {} ms, ok={}", start.elapsed().as_millis(), result.is_ok());
+                if launched.send(Response::Launched { id, result }).is_err() {
+                    break;
+                }
+            }
+        });
         let input_changed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
         if webos {
@@ -422,26 +437,7 @@ impl Platform {
                         });
                         Response::Uninstalled { id, result }
                     }
-                    Request::Launch(id) => {
-                        let result = if webos {
-                            if crate::scroll_preview::is_placeholder(&id) {
-                                Err("Scroll preview cards cannot be launched".into())
-                            } else if id.starts_with("luma.usb.") {
-                                usb::launch(&id)
-                            } else if !valid_app_id(&id) {
-                                Err("Invalid application identifier".into())
-                            } else {
-                                call(
-                                    "luna://com.webos.applicationManager/launch",
-                                    json!({"id": id}),
-                                )
-                                .map(|_| ())
-                            }
-                        } else {
-                            Ok(())
-                        };
-                        Response::Launched { id, result }
-                    }
+                    Request::Launch(_) => unreachable!("launch requests use the launch queue"),
                     Request::TvInput(request) => Response::TvInput {
                         request,
                         result: if webos {
@@ -462,6 +458,7 @@ impl Platform {
         });
         Self {
             sender,
+            launch_sender,
             receiver,
             webos,
             input_changed,
@@ -469,7 +466,11 @@ impl Platform {
     }
 
     pub fn send(&self, request: Request) {
-        let _ = self.sender.send(request);
+        if let Request::Launch(id) = request {
+            let _ = self.launch_sender.send(id);
+        } else {
+            let _ = self.sender.send(request);
+        }
     }
 
     pub fn take_input_changed(&self) -> bool {
@@ -647,6 +648,48 @@ pub fn inventory_confirms_removal(apps: &Value, id: &str) -> Result<bool, String
         present |= app_id == id;
     }
     Ok(!present)
+}
+
+fn launch(id: &str, webos: bool) -> Result<(), String> {
+    if !webos {
+        return Ok(());
+    }
+    if crate::scroll_preview::is_placeholder(id) {
+        return Err("Scroll preview cards cannot be launched".into());
+    }
+    if id.starts_with("luma.usb.") {
+        return usb::launch(id);
+    }
+    if !valid_app_id(id) {
+        return Err("Invalid application identifier".into());
+    }
+    let uri = "luna://com.webos.applicationManager/launch";
+    let payload = json!({"id": id});
+    #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+    {
+        use std::time::Duration;
+        // SAM can accept a command at boot second 23 but only reply at
+        // second 41. Submit exactly once, including across a Home relaunch.
+        let seconds = if std::path::Path::new("/tmp/boot-done").exists() { 12 } else { 35 };
+        match crate::luna::call_with_timeout(uri, &payload, Duration::from_secs(seconds)) {
+            Ok(value) => checked_response(value).map(|_| ()),
+            Err(error) => {
+                // Lost acknowledgement: reconcile against the actual foreground.
+                let active = crate::luna::call_with_timeout(
+                    "luna://com.webos.applicationManager/getForegroundAppInfo",
+                    &json!({}),
+                    Duration::from_secs(1),
+                );
+                if active.is_ok_and(|v| v.get("appId").and_then(Value::as_str) == Some(id)) {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            }
+        }
+    }
+    #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+    call(uri, payload).map(|_| ())
 }
 
 fn raw_call(uri: &str, payload: &Value) -> Result<Value, String> {

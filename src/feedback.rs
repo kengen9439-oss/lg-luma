@@ -570,3 +570,35 @@ mod tests {
         );
     }
 }
+
+
+/// A pending launch is separate from short-lived notices and redraws only once a second.
+pub struct Opening {
+    pub title: String,
+    started: Instant,
+    pub seconds: u64,
+}
+
+impl Opening {
+    pub fn new(title: String) -> Self {
+        Self { title, started: Instant::now(), seconds: 0 }
+    }
+
+    pub fn tick(&mut self, now: Instant) -> bool {
+        let seconds = now.saturating_duration_since(self.started).as_secs();
+        let changed = self.seconds != seconds;
+        self.seconds = seconds;
+        changed
+    }
+}
+
+#[test]
+fn opening_status_uses_monotonic_seconds_without_continuous_repaint() {
+    let mut status = Opening::new("Example".into());
+    let start = status.started;
+    assert!(!status.tick(start + Duration::from_millis(999)));
+    assert!(status.tick(start + Duration::from_secs(1)));
+    assert!(!status.tick(start + Duration::from_millis(1800)));
+    assert!(status.tick(start + Duration::from_secs(17)));
+    assert_eq!(status.seconds, 17);
+}

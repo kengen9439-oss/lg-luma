@@ -391,6 +391,10 @@ fn launch_app(state: &mut State, webos: bool, id: String, send: impl FnOnce(Requ
     }
     if webos {
         state.launching = true;
+        let title = state.inventory.apps.iter().find(|a| a.id == id)
+            .map(|app| app.title.clone()).unwrap_or_default();
+        state.opening = Some(feedback::Opening::new(title));
+        state.dirty = true;
         send(Request::Launch(id));
     } else {
         let title = state
@@ -2025,6 +2029,8 @@ fn run() -> Result<(), String> {
                 }
                 Response::Launched { id, result } => {
                     state.launching = false;
+                    state.opening = None;
+                    state.dirty = true;
                     match result {
                         Err(error) => {
                             eprintln!("{error}");

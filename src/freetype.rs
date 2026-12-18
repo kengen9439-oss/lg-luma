@@ -360,25 +360,26 @@ impl FtFace {
         if pixel_mode != FT_PIXEL_MODE_GRAY || buffer.is_null() {
             return None;
         }
-        let pitch = pitch.unsigned_abs() as usize;
+        let stride = pitch.unsigned_abs() as usize;
         let width_usize = width as usize;
-        if pitch < width_usize {
+        if stride < width_usize {
             return None;
         }
         let mut coverage = Vec::with_capacity(width_usize * height as usize);
         // SAFETY: FreeType guarantees rows * pitch bytes at buffer for a gray bitmap.
         unsafe {
             for row in 0..height as usize {
-                let source_row = if pitch >= 0 {
-                    row
-                } else {
-                    height as usize - 1 - row
-                };
-                let row_start = buffer.add(source_row * pitch);
+                // FreeType defines pitch as the signed byte step to the next row.
+                let row_start = buffer.offset(row as isize * pitch as isize);
                 coverage.extend_from_slice(std::slice::from_raw_parts(
                     row_start as *const u8,
                     width_usize,
                 ));
+            }
+        }
+        if size_px <= 40 {
+            for alpha in &mut coverage {
+                *alpha = crate::text_rendering::edge_contrast(*alpha);
             }
         }
         Some(RasterGlyph {
