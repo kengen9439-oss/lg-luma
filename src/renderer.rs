@@ -256,8 +256,8 @@ struct TextKey {
     text: String,
     weight: u16,
     family: u8,
-    // Logical size, tracking, line height, available width and height.
-    layout: [u32; 5],
+    // Logical size, tracking, line height, available width, height and pixel density.
+    layout: [u32; 6],
     flags: u8,
 }
 
@@ -1736,6 +1736,7 @@ impl Renderer {
                 style.line_height.to_bits(),
                 rect.w.to_bits(),
                 rect.h.to_bits(),
+                self.stats.viewport.text_scale().to_bits(),
             ],
             flags: u8::from(style.align_right)
                 | (u8::from(centered) << 1)
@@ -1955,32 +1956,25 @@ impl Renderer {
         let mut failures = 0;
         let multisampled = self.stats.multisample_samples > 1;
         #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
-        let bitmap_mode =
-            viewport.scale == 1.0 && viewport.text_scale() == 1.0 && size_f == size_f.floor();
-        #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
-        let bitmap_mode = false;
+        let density = viewport.text_scale();
         #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
-        let size_px = size_f.round().max(1.) as u32;
+        let bitmap_size = crate::text_rendering::bitmap_size(size_f, density);
         for (c, x, baseline, selected) in placed {
             if self.fonts[&selected].lookup_glyph_index(c) == 0 && !c.is_whitespace() {
                 missing_glyphs += 1;
             }
             #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
             {
-                if bitmap_mode
+                if let Some(size_px) = bitmap_size
                     && let Some(glyph) = self.bitmap_glyph(c, selected, size_px)
                 {
                     if !glyph.empty && glyph.width > 0 && glyph.height > 0 {
-                        let pen_x = (origin[0] + x + 0.5).floor();
-                        let pen_base = (origin[1] + baseline + 0.5).floor();
-                        let abs_left = pen_x + glyph.left as f32;
-                        let abs_top = pen_base - glyph.top as f32;
-                        // Store vertices relative to the run origin so identical runs at
-                        // another position can share this cache entry.
-                        let left = abs_left - origin[0];
-                        let top = abs_top - origin[1];
-                        let right = left + glyph.width as f32;
-                        let bottom = top + glyph.height as f32;
+                        // Cache in logical coordinates, but snap offsets in physical
+                        // pixels. The origin is snapped separately on every submission.
+                        let left = ((x * density).round() + glyph.left as f32) / density;
+                        let top = ((baseline * density).round() - glyph.top as f32) / density;
+                        let right = left + glyph.width as f32 / density;
+                        let bottom = top + glyph.height as f32 / density;
                         let uv = glyph.uv;
                         let quad = [
                             [left, top, uv[0], uv[1]],
@@ -2109,6 +2103,8 @@ impl Renderer {
             if count > 0 {
                 self.stats.font_antialiasing = "freetype grayscale bitmaps";
                 let start = self.vertices.len() / 14;
+                let density = self.stats.viewport.text_scale();
+                let origin = origin.map(|v| (v * density).round() / density);
                 self.vertices.reserve(quads.len());
                 for vertex in quads.chunks_exact(14) {
                     self.vertices.extend_from_slice(vertex);

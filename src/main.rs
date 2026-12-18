@@ -1163,7 +1163,7 @@ fn run() -> Result<(), String> {
     attributes.set_depth_size(0);
     attributes.set_stencil_size(0);
     let requested = options.resolution.unwrap_or(if webos {
-        Size::HD
+        Size::UHD
     } else {
         Size::new(1280, 720)
     });
@@ -1171,13 +1171,13 @@ fn run() -> Result<(), String> {
     if let Some(mode) = &options.preload {
         eprintln!("Luma launch: preload={mode}; starting hidden until Home is launched");
     }
-    let create_window = || {
+    let create_window = |requested: Size| {
         let mut builder = video.window("Luma", requested.width, requested.height);
         builder.opengl().allow_highdpi().position_centered();
         if start_hidden {
             builder.hidden();
         }
-        if options.fullscreen || (webos && options.resolution.is_none()) {
+        if options.fullscreen {
             builder.fullscreen_desktop();
         } else if webos {
             builder.borderless();
@@ -1191,11 +1191,16 @@ fn run() -> Result<(), String> {
     let mut opened = None;
     let mut failures = Vec::new();
     // MSAA is the default on TV and desktop. The System setting is applied only at launch.
-    let text_config = text_rendering::Configuration::new(
+    let mut text_config = text_rendering::Configuration::new(
         state.preferences.text_rendering,
         std::env::var("LUMA_MSAA").ok().as_deref(),
         std::env::var("LUMA_EMBOLDEN").ok().as_deref(),
     );
+    // FreeType already provides grayscale coverage at native resolution.
+    // Avoid four samples per pixel across the entire 4K framebuffer.
+    if webos && requested.is_4k() && std::env::var_os("LUMA_MSAA").is_none() {
+        text_config.sample_counts = &[0];
+    }
     eprintln!(
         "Luma text rendering: {:?}, embolden {} px",
         text_config.mode, text_config.embolden
@@ -1203,7 +1208,7 @@ fn run() -> Result<(), String> {
     for &samples in text_config.sample_counts {
         attributes.set_multisample_buffers(u8::from(samples > 0));
         attributes.set_multisample_samples(samples);
-        match create_window() {
+        match create_window(requested) {
             Ok(window) => {
                 opened = Some(window);
                 break;
@@ -1211,7 +1216,12 @@ fn run() -> Result<(), String> {
             Err(error) => failures.push(format!("{samples}x MSAA: {error}")),
         }
     }
+    if opened.is_none() && webos && options.resolution.is_none() {
+        eprintln!("Luma UHD unavailable, retrying HD: {failures:?}");
+        opened = Some(create_window(Size::HD)?);
+    }
     let (window, _context) = opened.ok_or_else(|| failures.join("; "))?;
+    eprintln!("Luma drawable: {:?}", window.drawable_size());
     gl::load_with(|name| video.gl_get_proc_address(name) as *const _);
     if !webos {
         unsafe { gl::Enable(gl::MULTISAMPLE) };

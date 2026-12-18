@@ -67,8 +67,25 @@ impl Configuration {
     }
 }
 
+/// Render a glyph at physical pixel density, retaining the logical layout.
+/// Fractional viewports use the existing outline fallback.
+#[cfg(any(test, all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+pub fn bitmap_size(size: f32, scale: f32) -> Option<u32> {
+    let pixels = size * scale;
+    ((scale == 1. || scale == 2.) && pixels >= 1. && pixels.fract() == 0.)
+        .then_some(pixels as u32)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn native_bitmap_density_preserves_half_steps() {
+        assert_eq!(super::bitmap_size(21., 1.), Some(21));
+        assert_eq!(super::bitmap_size(21.5, 2.), Some(43));
+        assert_eq!(super::bitmap_size(21.5, 1.), None);
+        assert_eq!(super::bitmap_size(20., 1.5), None);
+    }
+
     use super::*;
 
     #[test]
