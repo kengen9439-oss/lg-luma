@@ -2,8 +2,8 @@
 //! LG's webos-foreign.xml v1. Load the TV's protocol descriptors at runtime
 //! because they are optional and are not present in the cross SDK.
 use libc::{c_char, c_void};
-use std::{ffi::CStr, ptr};
 use sdl2::{sys, video::Window};
+use std::{ffi::CStr, ptr};
 
 type Obj = *mut c_void;
 type Result<T> = std::result::Result<T, &'static str>;
@@ -13,13 +13,17 @@ impl Library {
     fn load(path: &CStr) -> Result<Self> {
         // SAFETY: only fixed sonames or absolute paths, local symbol visibility.
         let lib = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
-        if lib.is_null() { return Err("Wayland library unavailable"); }
+        if lib.is_null() {
+            return Err("Wayland library unavailable");
+        }
         Ok(Self(lib))
     }
     fn symbol(&self, name: &CStr) -> Result<Obj> {
         // SAFETY: both inputs outlive this call and the handle owns all symbols.
         let p = unsafe { libc::dlsym(self.0, name.as_ptr()) };
-        if p.is_null() { return Err("missing Wayland API"); }
+        if p.is_null() {
+            return Err("missing Wayland API");
+        }
         Ok(p)
     }
 }
@@ -37,7 +41,9 @@ struct Events {
     window: String,
 }
 extern "C" fn global(data: Obj, _: Obj, name: u32, interface: *const c_char, version: u32) {
-    if interface.is_null() || version == 0 { return; }
+    if interface.is_null() || version == 0 {
+        return;
+    }
     // SAFETY: data points to the export's stable Box, accessed only while dispatching
     // this private event queue. Wayland strings are valid for the callback duration.
     let events = unsafe { &mut *data.cast::<Events>() };
@@ -49,7 +55,9 @@ extern "C" fn global(data: Obj, _: Obj, name: u32, interface: *const c_char, ver
 }
 extern "C" fn removed(_: Obj, _: Obj, _: u32) {}
 extern "C" fn assigned(data: Obj, _: Obj, window: *const c_char, kind: u32) {
-    if window.is_null() || kind != 0 { return; }
+    if window.is_null() || kind != 0 {
+        return;
+    }
     // SAFETY: same lifetime and queue as global.
     let id = unsafe { CStr::from_ptr(window) }.to_bytes();
     if !id.is_empty() && id.len() <= 128 && id.iter().all(u8::is_ascii_graphic) {
@@ -99,7 +107,9 @@ impl Drop for Export {
         // for region, foreign and exported (registry and compositor are local).
         unsafe {
             for &(object, notify) in self.owned.iter().rev() {
-                if notify { (self.send)(object, 0, ptr::null_mut()); }
+                if notify {
+                    (self.send)(object, 0, ptr::null_mut());
+                }
                 (self.destroy)(object);
             }
             (self.free_queue)(self.queue);
@@ -108,35 +118,64 @@ impl Drop for Export {
 }
 
 impl Export {
-    pub fn id(&self) -> &str { &self.events.window }
+    pub fn id(&self) -> &str {
+        &self.events.window
+    }
 
-    fn create(&mut self, owner: Obj, op: u32, desc: Obj, args: &mut [usize], notify: bool) -> Result<Obj> {
+    fn create(
+        &mut self,
+        owner: Obj,
+        op: u32,
+        desc: Obj,
+        args: &mut [usize],
+        notify: bool,
+    ) -> Result<Obj> {
         // SAFETY: args contains the request's words in XML order, including the
         // placeholder for new_id. Bind only v1 and use v1 requests.
         let object = unsafe { (self.construct)(owner, op, args.as_mut_ptr(), desc, 1) };
-        if object.is_null() { return Err("cannot create Wayland object"); }
+        if object.is_null() {
+            return Err("cannot create Wayland object");
+        }
         self.owned.push((object, notify));
         Ok(object)
     }
 
     fn bind(&mut self, registry: Obj, name: u32, interface: &CStr, desc: Obj) -> Result<Obj> {
-        if name == 0 { return Err("no video surface protocol"); }
-        self.create(registry, 0, desc,
-            &mut [name as usize, interface.as_ptr() as usize, 1, 0], interface == c"wl_webos_foreign")
+        if name == 0 {
+            return Err("no video surface protocol");
+        }
+        self.create(
+            registry,
+            0,
+            desc,
+            &mut [name as usize, interface.as_ptr() as usize, 1, 0],
+            interface == c"wl_webos_foreign",
+        )
     }
 
     pub fn new(window: &Window) -> Result<Self> {
         // SDL_syswm.h has a fixed 64 byte tagged union. The generated Rust
         // bindings on a cross host can omit its Wayland field.
         #[repr(C)]
-        struct Native { version: [u8; 4], subsystem: u32, handles: [usize; 16] }
-        let mut info = Native { version: [0; 4], subsystem: 0, handles: [0; 16] };
+        struct Native {
+            version: [u8; 4],
+            subsystem: u32,
+            handles: [usize; 16],
+        }
+        let mut info = Native {
+            version: [0; 4],
+            subsystem: 0,
+            handles: [0; 16],
+        };
         // SAFETY: C layout, version set by the runtime. Only read the Wayland
         // arm after checking SDL_SYSWM_WAYLAND and non-null display/surface.
         unsafe {
             sys::SDL_GetVersion(info.version.as_mut_ptr().cast());
             if sys::SDL_GetWindowWMInfo(window.raw(), ptr::from_mut(&mut info).cast()) as i32 != 1
-                || info.subsystem != 6 || info.handles[0] == 0 || info.handles[1] == 0 {
+                || info.subsystem != 6
+                || info.handles[0] == 0
+                || info.handles[1] == 0
+            {
                 return Err("no SDL Wayland window");
             }
         }
@@ -152,16 +191,29 @@ impl Export {
         let queue = api!(client, c"wl_display_create_queue", Queue);
         let set_queue = api!(client, c"wl_proxy_set_queue", SetQueue);
         let sync = api!(client, c"wl_display_roundtrip_queue", SyncQueue);
-        let construct = api!(client, c"wl_proxy_marshal_array_constructor_versioned", Construct);
+        let construct = api!(
+            client,
+            c"wl_proxy_marshal_array_constructor_versioned",
+            Construct
+        );
         let send = api!(client, c"wl_proxy_marshal_array", SendArgs);
         let destroy = api!(client, c"wl_proxy_destroy", Destroy);
         let free_queue = api!(client, c"wl_event_queue_destroy", Destroy);
         // SAFETY: display is owned by the live SDL window on this thread.
         let queue = unsafe { queue(display) };
-        if queue.is_null() { return Err("no private Wayland queue"); }
+        if queue.is_null() {
+            return Err("no private Wayland queue");
+        }
         let mut this = Self {
-            queue, owned: Vec::new(), events: Box::default(), construct, send,
-            destroy, free_queue, _webos: webos, _client: client,
+            queue,
+            owned: Vec::new(),
+            events: Box::default(),
+            construct,
+            send,
+            destroy,
+            free_queue,
+            _webos: webos,
+            _client: client,
         };
         let registry = this.create(display, 1, registry_desc, &mut [0], false)?;
         let data = ptr::from_mut(this.events.as_mut()).cast();
@@ -170,11 +222,30 @@ impl Export {
         unsafe {
             set_queue(registry, queue);
             if listen(registry, ptr::addr_of!(REGISTRY).cast(), data) != 0
-                || sync(display, queue) < 0 { return Err("cannot query Wayland registry"); }
+                || sync(display, queue) < 0
+            {
+                return Err("cannot query Wayland registry");
+            }
         }
-        let compositor = this.bind(registry, this.events.compositor, c"wl_compositor", compositor_desc)?;
-        let foreign = this.bind(registry, this.events.foreign, c"wl_webos_foreign", foreign_desc)?;
-        let exported = this.create(foreign, 1, exported_desc, &mut [0, info.handles[1], 0], true)?;
+        let compositor = this.bind(
+            registry,
+            this.events.compositor,
+            c"wl_compositor",
+            compositor_desc,
+        )?;
+        let foreign = this.bind(
+            registry,
+            this.events.foreign,
+            c"wl_webos_foreign",
+            foreign_desc,
+        )?;
+        let exported = this.create(
+            foreign,
+            1,
+            exported_desc,
+            &mut [0, info.handles[1], 0],
+            true,
+        )?;
         let source = this.create(compositor, 1, region_desc, &mut [0], true)?;
         let target = this.create(compositor, 1, region_desc, &mut [0], true)?;
         // SAFETY: wl_region.add and wl_webos_exported.set_exported_window.

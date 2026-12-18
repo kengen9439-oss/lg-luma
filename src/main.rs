@@ -2199,6 +2199,22 @@ fn run() -> Result<(), String> {
             if controller_input && !(focused && visible) {
                 continue;
             }
+            #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+            if let Some(layer) = &mut home_type
+                && matches!(
+                    event,
+                    Event::KeyDown { .. }
+                        | Event::MouseButtonDown { .. }
+                        | Event::MouseMotion { .. }
+                        | Event::MouseWheel { .. }
+                        | Event::Window {
+                            win_event: WindowEvent::FocusGained | WindowEvent::Restored,
+                            ..
+                        }
+                )
+            {
+                layer.interact();
+            }
             if let Some(gamepads) = &mut gamepads {
                 // Disconnecting must cancel holds, never synthesize an OK release.
                 if matches!(event, Event::ControllerDeviceRemoved { .. }) {
@@ -2872,10 +2888,21 @@ fn run() -> Result<(), String> {
                     .is_some_and(|limit| presented + 1 >= limit));
         #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
         if let Some(layer) = &mut home_type {
-            let eligible = visible && focused && running && !state.launching && state.opening.is_none()
-                && state.overlay.is_none() && !state.animating() && !assets.artwork.pending()
-                && window.drawable_size() == (1920,1080) && !final_frame;
-            let commands = if partial.is_some() { damage_tracker.previous() } else { &scene.draw };
+            let eligible = visible
+                && focused
+                && running
+                && !state.launching
+                && state.opening.is_none()
+                && state.overlay.is_none()
+                && !state.animating()
+                && !assets.artwork.pending()
+                && window.drawable_size() == (1920, 1080)
+                && !final_frame;
+            let commands = if partial.is_some() {
+                damage_tracker.previous()
+            } else {
+                &scene.draw
+            };
             match layer.tick(eligible, state.dirty, &mut renderer, commands) {
                 luna::photo::Change::None => {}
                 luna::photo::Change::Restore => {
