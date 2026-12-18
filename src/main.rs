@@ -386,14 +386,14 @@ fn launch_app(state: &mut State, webos: bool, id: String, send: impl FnOnce(Requ
         state.notify(state.preferences.language.t("scrollTestOnly"));
         return;
     }
-    if state.launching {
+    if state.launching || state.opening.as_ref().is_some_and(|status| status.id == id) {
         return;
     }
     if webos {
         state.launching = true;
         let title = state.inventory.apps.iter().find(|a| a.id == id)
             .map(|app| app.title.clone()).unwrap_or_default();
-        state.opening = Some(feedback::Opening::new(title));
+        state.opening = Some(feedback::Opening::new(id.clone(), title));
         state.dirty = true;
         send(Request::Launch(id));
     } else {
@@ -2029,7 +2029,11 @@ fn run() -> Result<(), String> {
                 }
                 Response::Launched { id, result } => {
                     state.launching = false;
-                    state.opening = None;
+                    // SAM can acknowledge within 50 ms, long before the Web
+                    // app is visible. Keep feedback until SDL loses focus.
+                    if result.is_err() || !visible || !focused {
+                        state.opening = None;
+                    }
                     state.dirty = true;
                     match result {
                         Err(error) => {
@@ -2327,6 +2331,7 @@ fn run() -> Result<(), String> {
                         tile_editor_service.set_active(false, &[]);
                         visible = false;
                         focused = false;
+                        state.opening = None;
                         pointer_motion.reset();
                         press = None;
                         back_button.cancel();
@@ -2359,6 +2364,7 @@ fn run() -> Result<(), String> {
                             tile_editor_service.set_active(false, &[]);
                         }
                         focused = false;
+                        state.opening = None;
                         press = None;
                         back_button.cancel();
                     }

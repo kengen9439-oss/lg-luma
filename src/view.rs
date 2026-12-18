@@ -1003,7 +1003,7 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
 }
 
 fn drawer_label(assets: &Assets, app: &App, rect: Rect) -> Draw {
-    let (label, style) = assets.fit_line(&app.title, text(22., 550, -0.02), rect.w, 22.);
+    let (label, style) = assets.fit_line(&app.title, text(24., 600, 0.), rect.w - 16., 22.);
     Draw::Text(
         label,
         Rect::new(
@@ -1151,7 +1151,16 @@ fn tile(
     if focused {
         out.ring(rect, 19.2);
         if dock.is_none() && state.page == Page::Apps && state.preferences.show_drawer_app_names {
-            out.draw.push(drawer_label(assets, app, rect));
+            let label = drawer_label(assets, app, rect);
+            if let Draw::Text(value, area, style, ..) = &label {
+                // A snow or sky wallpaper can be as bright as the text.
+                // Keep the backdrop within the existing inter-row gutter.
+                let width = (assets.width(value, *style).ceil() + 32.).min(area.w);
+                let x = (area.x + (area.w - width) / 2.).round();
+                out.shape(Rect::new(x, area.y.round() - 4., width, area.h + 10.),
+                    19., c(0x111722, 0.88));
+            }
+            out.draw.push(label);
         }
     }
     if state.pressed.as_ref() == Some(&target) {

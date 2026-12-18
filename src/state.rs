@@ -521,6 +521,12 @@ impl State {
         let now = Instant::now();
         if let Some(status) = &mut self.opening {
             self.dirty |= status.tick(now);
+            // An accepted request can open an overlay without moving focus.
+            // Never leave a stale badge or block a new attempt indefinitely.
+            if !self.launching && status.seconds >= 12 {
+                self.opening = None;
+                self.dirty = true;
+            }
         }
         let goal = if self.page == Page::Apps { 1. } else { 0. };
         let dt = now

@@ -155,6 +155,14 @@ fn tv_app_and_device_settings_launches_are_quiet_and_guarded() {
         crate::launch_app(&mut state, true, id.into(), |_| {
             panic!("a pending launch must not be sent twice")
         });
+        state.launching = false;
+        crate::launch_app(&mut state, true, id.into(), |_| {
+            panic!("SAM acknowledgement does not mean the app is on screen yet")
+        });
+        state.opening = None;
+        let mut retried = false;
+        crate::launch_app(&mut state, true, id.into(), |_| retried = true);
+        assert!(retried);
         assert!(state.notice.is_none());
     }
 }

@@ -574,14 +574,15 @@ mod tests {
 
 /// A pending launch is separate from short-lived notices and redraws only once a second.
 pub struct Opening {
+    pub id: String,
     pub title: String,
     started: Instant,
     pub seconds: u64,
 }
 
 impl Opening {
-    pub fn new(title: String) -> Self {
-        Self { title, started: Instant::now(), seconds: 0 }
+    pub fn new(id: String, title: String) -> Self {
+        Self { id, title, started: Instant::now(), seconds: 0 }
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
@@ -594,7 +595,7 @@ impl Opening {
 
 #[test]
 fn opening_status_uses_monotonic_seconds_without_continuous_repaint() {
-    let mut status = Opening::new("Example".into());
+    let mut status = Opening::new("app".into(), "Example".into());
     let start = status.started;
     assert!(!status.tick(start + Duration::from_millis(999)));
     assert!(status.tick(start + Duration::from_secs(1)));
