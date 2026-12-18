@@ -1464,6 +1464,10 @@ fn configured_widget_rect(state: &State, widget: HomeWidget, position: WidgetPos
 fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
     let start = out.draw.len();
     let language = state.preferences.language;
+    // Keep all contrast layers behind all widgets, even when the user
+    // moves them into adjacent cells. Size them to the actual labels, not
+    // the whole layout cell. No extra wallpaper texture or blur pass.
+    let mut backdrops = Vec::new();
     for widget in state.preferences.widgets() {
         let cell = configured_widget_rect(state, widget, state.preferences.widget_position(widget));
         if !state.preferences.has_widget(widget) {
@@ -1473,108 +1477,128 @@ fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDate
             market_widget(out, state, assets, widget, cell);
             continue;
         }
-        if widget.kind() == HomeWidget::Weather {
-            let config = state.preferences.weather_settings(widget);
-            if config.small
-                || (config.style == crate::model::WeatherStyle::OneLine
-                    && config
+        let widget_start = out.draw.len();
+        let paint = |out: &mut Scene| {
+            if widget.kind() == HomeWidget::Weather {
+                let config = state.preferences.weather_settings(widget);
+                if config.small
+                    || (config.style == crate::model::WeatherStyle::OneLine
+                        && config
+                            .location
+                            .as_ref()
+                            .and_then(|place| state.widget_weather(widget).reading(place))
+                            .is_none())
+                {
+                    small_weather(out, state, assets, cell, widget);
+                    return;
+                }
+                let mut summary = weather_summary_layout(state, assets, widget);
+                if state.preferences.weather_settings(widget).style
+                    == crate::model::WeatherStyle::OneLine
+                    && state
+                        .preferences
+                        .weather_settings(widget)
                         .location
                         .as_ref()
                         .and_then(|place| state.widget_weather(widget).reading(place))
-                        .is_none())
-            {
-                small_weather(out, state, assets, cell, widget);
-                continue;
-            }
-            let mut summary = weather_summary_layout(state, assets, widget);
-            if state.preferences.weather_settings(widget).style
-                == crate::model::WeatherStyle::OneLine
-                && state
-                    .preferences
-                    .weather_settings(widget)
-                    .location
-                    .as_ref()
-                    .and_then(|place| state.widget_weather(widget).reading(place))
-                    .is_some()
-            {
-                summary.icon_rect.x += cell.x - 84.;
-                for (_, _, _, rect) in &mut summary.parts {
-                    rect.x += cell.x - 84.;
-                }
-                weather_summary(out, state, assets, summary, cell.y, widget);
-                continue;
-            }
-            // Reflow rather than shrinking the entire widget: text remains legible
-            // even when a translated condition or location name is unusually long.
-            // Keep the original temperature size unless width fitting requires
-            // shrinking it; the row offsets are based on that original size.
-            summary.width = cell.w;
-            let origin_x = summary.icon_rect.x;
-            summary.icon_rect.x = cell.x;
-            for (_, _, _, rect) in &mut summary.parts {
-                let inset = if rect.x > origin_x {
-                    (rect.x - origin_x).min(168.)
-                } else {
-                    0.
-                };
-                rect.x = cell.x + inset;
-                rect.w = cell.w - inset;
-            }
-            for (label, style, _, rect) in &mut summary.parts {
-                if state
-                    .preferences
-                    .weather_settings(widget)
-                    .location
-                    .is_none()
-                    && label == language.t("setWeatherLocation")
+                        .is_some()
                 {
-                    // Setup is an action, not expendable metadata: keep its full
-                    // translated label readable within the fixed widget width.
-                    style.size = style.size.min(28.);
-                    rect.h =
-                        assets.lines(label, *style, rect.w) as f32 * style.size * style.line_height;
-                    summary.height = summary.height.max(rect.y + rect.h);
-                } else {
-                    (*label, *style) = assets.fit_line(label, *style, rect.w, 24.);
+                    summary.icon_rect.x += cell.x - 84.;
+                    for (_, _, _, rect) in &mut summary.parts {
+                        rect.x += cell.x - 84.;
+                    }
+                    weather_summary(out, state, assets, summary, cell.y, widget);
+                    return;
                 }
+                // Reflow rather than shrinking the entire widget: text remains legible
+                // even when a translated condition or location name is unusually long.
+                // Keep the original temperature size unless width fitting requires
+                // shrinking it; the row offsets are based on that original size.
+                summary.width = cell.w;
+                let origin_x = summary.icon_rect.x;
+                summary.icon_rect.x = cell.x;
+                for (_, _, _, rect) in &mut summary.parts {
+                    let inset = if rect.x > origin_x {
+                        (rect.x - origin_x).min(168.)
+                    } else {
+                        0.
+                    };
+                    rect.x = cell.x + inset;
+                    rect.w = cell.w - inset;
+                }
+                for (label, style, _, rect) in &mut summary.parts {
+                    if state
+                        .preferences
+                        .weather_settings(widget)
+                        .location
+                        .is_none()
+                        && label == language.t("setWeatherLocation")
+                    {
+                        // Setup is an action, not expendable metadata: keep its full
+                        // translated label readable within the fixed widget width.
+                        style.size = style.size.min(28.);
+                        rect.h =
+                            assets.lines(label, *style, rect.w) as f32 * style.size * style.line_height;
+                        summary.height = summary.height.max(rect.y + rect.h);
+                    } else {
+                        (*label, *style) = assets.fit_line(label, *style, rect.w, 24.);
+                    }
+                }
+                let controls = out.controls.len();
+                weather_summary(out, state, assets, summary, cell.y, widget);
+                if let Some(control) = out.controls.get_mut(controls) {
+                    control.rect.x = cell.x;
+                }
+                return;
             }
-            let controls = out.controls.len();
-            weather_summary(out, state, assets, summary, cell.y, widget);
-            if let Some(control) = out.controls.get_mut(controls) {
-                control.rect.x = cell.x;
+            // Keep the original typography within the wider 4×1 footprint,
+            // fitting long translations rather than clipping the widget.
+            let label = language.greeting(now.hour(), &state.preferences.greeting_name);
+            let style = assets.fit_text(&label, text(90.4, 500, -0.065).leading(1.05), cell.w);
+            let height = style.size * style.line_height;
+            let date_band = if state.preferences.show_date {
+                32.8
+            } else {
+                0.
+            };
+            let top = cell.y + (cell.h - date_band - height) / 2.;
+            if state.preferences.show_date {
+                let date = state.preferences.date_format.format(language, now);
+                let (date, date_style) = assets.fit_line(&date, text(20., 600, 0.04), cell.w, 14.);
+                out.text(
+                    date,
+                    Rect::new(cell.x, top, cell.w, 24.),
+                    date_style,
+                    c(0xffffff, 0.98),
+                    false,
+                );
             }
-            continue;
-        }
-        // Keep the original typography within the wider 4×1 footprint,
-        // fitting long translations rather than clipping the widget.
-        let label = language.greeting(now.hour(), &state.preferences.greeting_name);
-        let style = assets.fit_text(&label, text(90.4, 500, -0.065).leading(1.05), cell.w);
-        let height = style.size * style.line_height;
-        let date_band = if state.preferences.show_date {
-            32.8
-        } else {
-            0.
-        };
-        let top = cell.y + (cell.h - date_band - height) / 2.;
-        if state.preferences.show_date {
-            let date = state.preferences.date_format.format(language, now);
-            let (date, date_style) = assets.fit_line(&date, text(18.4, 600, 0.12), cell.w, 14.);
             out.text(
-                date,
-                Rect::new(cell.x, top, cell.w, 24.),
-                date_style,
-                c(0xf5f5f5, 0.72),
+                label,
+                Rect::new(cell.x, top + date_band, cell.w, height),
+                style,
+                WHITE,
                 false,
             );
+        };
+        paint(out);
+        let mut bounds: Option<Rect> = None;
+        for draw in &out.draw[widget_start..] {
+            if let Draw::Text(label, rect, style, _, _) = draw {
+                let right = rect.x + assets.width(label, *style).min(rect.w);
+                let bottom = rect.y + rect.h;
+                let band = bounds.get_or_insert(Rect::new(cell.x, rect.y, 0., rect.h));
+                let top = band.y.min(rect.y);
+                band.h = (band.y + band.h).max(bottom) - top;
+                band.y = top;
+                band.w = band.w.max(right - band.x);
+            }
         }
-        out.text(
-            label,
-            Rect::new(cell.x, top + date_band, cell.w, height),
-            style,
-            WHITE,
-            false,
-        );
+        if let Some(band) = bounds {
+            backdrops.push(Draw::Shadow(band.inset(-48.), 50., 108., c(0, 0.60)));
+        }
     }
+    out.draw.splice(start..start, backdrops);
     out.fade(start, 1. - state.drawer_progress(), 1.);
 }
 
@@ -1947,7 +1971,7 @@ fn weather_summary_layout_for(
             assets.width(&label, style) + 2.,
             style.size * style.line_height,
         );
-        parts.push((label, style, c(0xf5f5f5, opacity), rect));
+        parts.push((label, style, c(0xffffff, opacity.max(0.94)), rect));
     };
     let mut icon = "partly-cloudy".to_owned();
     if let Some(place) = place {
@@ -2111,7 +2135,7 @@ fn weather_summary_layout_for(
         }
         let temperature = &mut parts[0];
         temperature.1 = font;
-        temperature.2 = c(0xf5f5f5, 0.78);
+        temperature.2 = c(0xffffff, 0.98);
         temperature.3 = Rect::new(
             temperature_x,
             0.,

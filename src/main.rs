@@ -1162,7 +1162,13 @@ fn run() -> Result<(), String> {
     attributes.set_alpha_size(8);
     attributes.set_depth_size(0);
     attributes.set_stencil_size(0);
-    let requested = options.resolution.unwrap_or(if webos {
+    // The B1 advertises a UHD SDL surface, but its graphics plane and
+    // compositor are HD. Avoid a second filter over already hinted glyphs.
+    let hd_plane = webos && std::fs::read_to_string("/sys/class/graphics/fb0/modes")
+        .is_ok_and(|modes| modes.contains("1920x1080") && !modes.contains("3840x2160"));
+    let requested = options.resolution.unwrap_or(if hd_plane {
+        Size::HD
+    } else if webos {
         Size::UHD
     } else {
         Size::new(1280, 720)
@@ -1216,7 +1222,7 @@ fn run() -> Result<(), String> {
             Err(error) => failures.push(format!("{samples}x MSAA: {error}")),
         }
     }
-    if opened.is_none() && webos && options.resolution.is_none() {
+    if opened.is_none() && webos && requested.is_4k() && options.resolution.is_none() {
         eprintln!("Luma UHD unavailable, retrying HD: {failures:?}");
         opened = Some(create_window(Size::HD)?);
     }
