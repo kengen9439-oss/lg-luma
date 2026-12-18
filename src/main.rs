@@ -1452,9 +1452,7 @@ fn run() -> Result<(), String> {
     let mut startup_cycle_pending = state.preferences.wallpaper_cycle;
     let mut wallpapers_scanned = false;
     #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
-    if webos && options.webos_home {
-        luna::photo::start();
-    }
+    let mut _native_export = None;
     let launched = Instant::now();
     // When to ask for the inventory again after a failed load (State::inventory_failed).
     let mut inventory_retry: Option<Instant> = None;
@@ -2943,6 +2941,10 @@ fn run() -> Result<(), String> {
                 };
                 let swap_started = Instant::now();
                 window.gl_swap_window();
+                #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+                if presented == 0 && webos && options.webos_home {
+                    _native_export = luna::photo::start(&window);
+                }
                 let swap_ms = swap_started.elapsed().as_secs_f64() * 1000.;
                 if presented == 0 {
                     first_frame_stats = Some(renderer.stats().clone());

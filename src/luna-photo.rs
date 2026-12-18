@@ -1,6 +1,9 @@
 //! Opt-in, single-shot capability check for the foreground Home text surface.
 //! No image is loaded. The directory must be created by root, only for the
 //! current boot. Tests never launch anything or change an existing source.
+#[path = "luna-window.rs"]
+mod native;
+pub use native::Export;
 use super::{Connection, Error, LSCall, Reply, g_main_context_iteration, receive};
 use serde_json::{Value, json};
 use std::{
@@ -82,7 +85,7 @@ fn registered(conn: &mut Connection, session: &Value) -> Result<(), String> {
     Err("registration timed out".into())
 }
 
-fn check(id: &str) -> Result<(), String> {
+fn check(id: &str, window: &str) -> Result<(), String> {
     let until = Instant::now() + Duration::from_secs(20);
     loop {
         match idle(id) {
@@ -100,7 +103,7 @@ fn check(id: &str) -> Result<(), String> {
     }
     let mut owner = Connection::open().map_err(|_| "connection refused")?;
     let open = owner.request(
-        &format!("{PHOTO}open"), &json!({"appId": id, "type": "photo"}), WAIT,
+        &format!("{PHOTO}open"), &json!({"appId": id, "type": "photo", "windowId": window}), WAIT,
     ).map_err(|_| "open unavailable")?;
     let p = open["pipelineID"].as_str().filter(|s| !s.is_empty())
         .ok_or_else(|| format!("open refused {}", open["errorCode"].as_i64().unwrap_or(-1)))?;
@@ -116,10 +119,15 @@ fn check(id: &str) -> Result<(), String> {
             return Err("changed source".into());
         }
         call(&format!("{PHOTO}play"), &params).map_err(|e| format!("play {e}"))?;
-        for _ in 0..10 {
+        let mut playing = false;
+        for _ in 0..20 {
             thread::sleep(Duration::from_millis(80));
             // SAFETY: drive only our private GLib context, with its slot still alive.
             unsafe { g_main_context_iteration(owner.context, 0) };
+            if let Some(Ok(event)) = owner.reply.as_mut().and_then(|r| r.result.take()) {
+                if event["status"] == "about to destroy" { return Err("surface rejected".into()); }
+                playing |= event["status"] == "playing";
+            }
             let status = idle(id)?;
             if status["video"].as_array().is_some_and(|o| o.iter().any(mine)) {
                 return Ok(());
@@ -128,7 +136,7 @@ fn check(id: &str) -> Result<(), String> {
                 return Err("no exclusive output".into());
             }
         }
-        Err("no output".into())
+        Err(if playing { "playing without output" } else { "no output" }.into())
     })();
     let closed = call(&format!("{PHOTO}close"), &params);
     checked?;
@@ -136,22 +144,28 @@ fn check(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn start() {
+pub fn start(window: &sdl2::video::Window) -> Option<Export> {
     let dir = Path::new(DIR);
     if !crate::platform::runs_as_lg_home()
         || !fs::symlink_metadata(dir).is_ok_and(|m| {
             m.is_dir() && m.uid() == 0 && m.mode() & 0o777 == 0o700
         })
     {
-        return;
+        return None;
     }
     let id = crate::platform::home_id();
+    let mut log = fs::OpenOptions::new().write(true).create_new(true)
+        .mode(0o600).open(dir.join("result")).ok()?;
+    let surface = match Export::new(window) {
+        Ok(surface) => surface,
+        Err(message) => { let _ = writeln!(log, "{message}"); return None; }
+    };
+    let native_id = surface.id().to_owned();
     if let Err(e) = thread::Builder::new().name("text-capability".into()).spawn(move || {
-        let Ok(mut log) = fs::OpenOptions::new().write(true).create_new(true)
-            .mode(0o600).open(dir.join("result")) else { return };
-        let result = check(id);
+        let result = check(id, &native_id);
         let _ = writeln!(log, "{}", result.err().as_deref().unwrap_or("own output verified"));
     }) {
         eprintln!("Could not start text display check: {e}");
     }
+    Some(surface)
 }
