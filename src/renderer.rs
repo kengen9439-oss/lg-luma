@@ -17,6 +17,9 @@ use std::{
 };
 
 pub type Color = [f32; 4];
+#[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+#[path = "renderer-uhd.rs"]
+pub(crate) mod uhd;
 pub const WHITE: Color = [0.96, 0.96, 0.96, 1.];
 #[cfg(test)]
 #[path = "font-size-tests.rs"]
@@ -262,6 +265,8 @@ struct TextKey {
 }
 
 struct TextRun {
+    #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+    placed: Vec<(char, f32, f32, u16)>,
     x_extent: Option<[f32; 3]>,
     mesh: Option<vector::Mesh>,
     /// Bitmap-text paint quads (14 floats per vertex, six vertices per glyph).
@@ -1959,7 +1964,7 @@ impl Renderer {
         let density = viewport.text_scale();
         #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
         let bitmap_size = crate::text_rendering::bitmap_size(size_f, density);
-        for (c, x, baseline, selected) in placed {
+        for &(c, x, baseline, selected) in &placed {
             if self.fonts[&selected].lookup_glyph_index(c) == 0 && !c.is_whitespace() {
                 missing_glyphs += 1;
             }
@@ -2062,6 +2067,8 @@ impl Renderer {
         self.text_runs.insert(
             key.clone(),
             TextRun {
+                #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+                placed,
                 x_extent,
                 mesh,
                 bitmap: if bitmap_vertices.is_empty() {

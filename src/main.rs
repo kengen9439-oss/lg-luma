@@ -1452,7 +1452,7 @@ fn run() -> Result<(), String> {
     let mut startup_cycle_pending = state.preferences.wallpaper_cycle;
     let mut wallpapers_scanned = false;
     #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
-    let mut _native_export = None;
+    let mut home_type: Option<luna::photo::Layer> = None;
     let launched = Instant::now();
     // When to ask for the inventory again after a failed load (State::inventory_failed).
     let mut inventory_retry: Option<Instant> = None;
@@ -2870,6 +2870,21 @@ fn run() -> Result<(), String> {
                 && options
                     .profile_frames
                     .is_some_and(|limit| presented + 1 >= limit));
+        #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+        if let Some(layer) = &mut home_type {
+            let eligible = visible && focused && running && !state.launching && state.opening.is_none()
+                && state.overlay.is_none() && !state.animating() && !assets.artwork.pending()
+                && window.drawable_size() == (1920,1080) && !final_frame;
+            let commands = if partial.is_some() { damage_tracker.previous() } else { &scene.draw };
+            match layer.tick(eligible, state.dirty, &mut renderer, commands) {
+                luna::photo::Change::None => {}
+                luna::photo::Change::Restore => {
+                    damage_tracker.reset();
+                    state.dirty = true;
+                }
+                luna::photo::Change::Present => window.gl_swap_window(),
+            }
+        }
         if ((state.dirty || options.profile_frames.is_some()) && visible) || final_frame {
             let compose_started = Instant::now();
             scene = compose(&mut state, &assets, now);
@@ -2943,7 +2958,7 @@ fn run() -> Result<(), String> {
                 window.gl_swap_window();
                 #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
                 if presented == 0 && webos && options.webos_home {
-                    _native_export = luna::photo::start(&window);
+                    home_type = luna::photo::Layer::new(&window);
                 }
                 let swap_ms = swap_started.elapsed().as_secs_f64() * 1000.;
                 if presented == 0 {
