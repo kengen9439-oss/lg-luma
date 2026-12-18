@@ -1595,9 +1595,17 @@ fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDate
             }
         }
         if let Some(band) = bounds {
-            backdrops.push(Draw::Shadow(band.inset(-48.), 50., 108., c(0, 0.60)));
+            backdrops.push(Draw::Shadow(band.inset(-60.), 70., 145., c(0, 0.57)));
         }
     }
+    // The Home content clip starts inside the display. Insert the
+    // feathered backdrops before that clip so their outer edges can fade
+    // all the way to the wallpaper, without unclipping any widget content.
+    let start = if start > 0 && matches!(&out.draw[start - 1], Draw::Clip(Some(_))) {
+        start - 1
+    } else {
+        start
+    };
     out.draw.splice(start..start, backdrops);
     out.fade(start, 1. - state.drawer_progress(), 1.);
 }
