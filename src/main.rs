@@ -1451,6 +1451,10 @@ fn run() -> Result<(), String> {
     let mut initial_focus = options.script.is_empty();
     let mut startup_cycle_pending = state.preferences.wallpaper_cycle;
     let mut wallpapers_scanned = false;
+    #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+    if webos && options.webos_home {
+        luna::photo::start();
+    }
     let launched = Instant::now();
     // When to ask for the inventory again after a failed load (State::inventory_failed).
     let mut inventory_retry: Option<Instant> = None;

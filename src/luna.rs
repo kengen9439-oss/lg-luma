@@ -18,6 +18,9 @@ use std::{
 
 const MAX_REPLY: usize = 2 * 1024 * 1024;
 
+#[path = "luna-photo.rs"]
+pub mod photo;
+
 // Layout from the NDK's public luna-service2/lunaservice.h.
 #[repr(C)]
 struct Error {
