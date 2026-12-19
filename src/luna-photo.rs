@@ -124,6 +124,45 @@ impl Drop for Temporary {
     }
 }
 
+// Coverage at the edges of character strokes is boosted by the B1 photo
+// scaler. This matches the measured B1 menu response in textPlaneInk.js.
+// The glyph is on a transparent background, including beyond its bounds.
+fn edge_ink(mask: &[u8], width: usize, index: usize, inverted: bool, tone: &[u8; 256]) -> u8 {
+    let a = mask[index];
+    let flat = tone[if inverted { 255 - a } else { a } as usize];
+    if a == 0 || a == 255 {
+        return flat;
+    }
+    let x = index % width;
+    let horizontal = |dx: usize| {
+        let left = if x >= dx { mask[index - dx] } else { 0 };
+        let right = if x + dx < width { mask[index + dx] } else { 0 };
+        (left, right)
+    };
+    let solid = |v: u8| {
+        if v == 0 || v == 255 {
+            v as f32 - 127.5
+        } else {
+            0.
+        }
+    };
+    let vertical = |v: u8| 0.08 * solid(v) + 0.0325 * (v as f32 - 127.5);
+    let top = if index >= width {
+        mask[index - width]
+    } else {
+        0
+    };
+    let bottom = mask.get(index + width).copied().unwrap_or(0);
+    let (l2, r2) = horizontal(2);
+    let (l3, r3) = horizontal(3);
+    let delta = (a as f32 - 127.5) * 0.115 + vertical(top) + vertical(bottom)
+        - 0.0225 * (l2 as f32 + r2 as f32 - 255.)
+        + 0.04 * (solid(l3) + solid(r3));
+    let edge = if inverted { 97. - delta } else { 97. + delta };
+    let weight = a.min(255 - a).min(26) as f32 / 26.;
+    (flat as f32 + (edge - flat as f32) * weight).round() as u8
+}
+
 fn prepare(glyphs: Vec<Glyph>, cuts: &[Cut]) -> Result<Temporary, String> {
     // Map coverage through the B1's measured SDR photo ramp. One byte per
     // pixel, no CPU copy of the background, icons or displayed video.
@@ -160,12 +199,15 @@ fn prepare(glyphs: Vec<Glyph>, cuts: &[Cut]) -> Result<Temporary, String> {
         }
         for (y, row) in g.bitmap.coverage.chunks_exact(width).enumerate() {
             let pos = (y + g.y) * W + g.x;
-            for (target, &alpha) in pixels[pos..pos + width].iter_mut().zip(row) {
-                let a = (alpha as usize * g.level as usize + 127) / 255;
+            for (x, (target, &alpha)) in pixels[pos..pos + width].iter_mut().zip(row).enumerate() {
+                if alpha == 0 {
+                    continue;
+                }
+                let ink = edge_ink(&g.bitmap.coverage, width, y * width + x, g.inverted, &tone);
                 *target = if g.inverted {
-                    (*target).min(tone[255 - a])
+                    (*target).min(ink)
                 } else {
-                    (*target).max(tone[a])
+                    (*target).max(ink)
                 };
             }
         }

@@ -8,7 +8,6 @@ pub(crate) struct Glyph {
     pub x: usize,
     pub y: usize,
     pub bitmap: RasterGlyph,
-    pub level: u8,
     pub inverted: bool,
 }
 #[derive(Copy, Clone)]
@@ -16,6 +15,7 @@ pub(crate) struct Cut {
     pub index: usize,
     pub rect: [i32; 4],
     pub inverted: bool,
+    pub strength: f32,
 }
 pub(crate) struct Plan {
     pub letters: Vec<Glyph>,
@@ -71,7 +71,6 @@ impl Renderer {
                     } else {
                         (low * color[3] - 0.10).clamp(0.15, 0.90) / 0.90
                     };
-                    let level = (strength * 255.).round() as u8;
                     let mut next = Vec::new();
                     let mut bounds = [3840, 2160, 0, 0];
                     for &(ch, x, base, font) in &run.placed {
@@ -117,7 +116,6 @@ impl Renderer {
                             x: x as usize,
                             y: y as usize,
                             bitmap,
-                            level,
                             inverted,
                         });
                     }
@@ -158,6 +156,7 @@ impl Renderer {
                         index: i,
                         rect,
                         inverted,
+                        strength,
                     });
                     plan.letters.append(&mut next);
                 }
@@ -194,6 +193,7 @@ impl Renderer {
             for &Cut {
                 rect: [x, y, w, h],
                 inverted,
+                strength,
                 ..
             } in cuts
             {
@@ -201,10 +201,18 @@ impl Renderer {
                     // B1 composited white measures (255,255,249); the
                     // stationary focus pill is (214..215,219,223..224).
                     gl::ColorMask(gl::TRUE, gl::TRUE, gl::TRUE, gl::TRUE);
-                    gl::ClearColor(36. / 255., 41. / 255., 50. / 255., 77. / 255.);
+                    let span = 0.70 * strength;
+                    gl::ClearColor(
+                        214. / 255. - span,
+                        219. / 255. - span,
+                        (224. - 249. * span) / 255.,
+                        1. - span,
+                    );
                 } else {
                     gl::ColorMask(gl::FALSE, gl::FALSE, gl::FALSE, gl::TRUE);
-                    gl::ClearColor(0., 0., 0., 0.10);
+                    // Keep label opacity in the compositor. The scaled
+                    // glyph mask can then have truly solid stroke interiors.
+                    gl::ClearColor(0., 0., 0., 1. - 0.90 * strength);
                 }
                 gl::Scissor(x, y, w, h);
                 gl::Clear(gl::COLOR_BUFFER_BIT);
