@@ -376,6 +376,68 @@ struct Job {
     ready: mpsc::Receiver<()>,
     cuts: Vec<Cut>,
     visible: bool,
+    home: Option<Stationary>,
+}
+
+// The favourites strip changes independently of the greeting, weather
+// and clock. Keep a frame only if every draw touching the upper part of
+// Home is identical, including wallpaper, clipping, colour and position.
+struct Stationary {
+    bottom: f32,
+    draws: Vec<(usize, Draw)>,
+}
+
+impl Stationary {
+    fn capture(commands: &[Draw], cuts: &[Cut]) -> Option<Self> {
+        let bottom = cuts.iter().map(|c| 1080 - c.rect[1]).max()? as f32;
+        if bottom > 796. {
+            return None;
+        }
+        let draws = commands
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| crate::damage::bounds(item).is_none_or(|r| r.y <= bottom))
+            .map(|(i, item)| (i, item.clone()))
+            .collect();
+        Some(Self { bottom, draws })
+    }
+    fn remap(&mut self, commands: &[Draw], cuts: &mut [Cut]) -> bool {
+        let mut next = commands
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| crate::damage::bounds(item).is_none_or(|r| r.y <= self.bottom));
+        let mut indices = Vec::with_capacity(self.draws.len());
+        for (_, old) in &self.draws {
+            let Some((index, new)) = next.next() else {
+                return false;
+            };
+            if !crate::damage::same(old, new) {
+                return false;
+            }
+            indices.push(index);
+        }
+        if next.next().is_some() {
+            return false;
+        }
+        let positions: Option<Vec<_>> = cuts
+            .iter()
+            .map(|cut| {
+                self.draws
+                    .binary_search_by_key(&cut.index, |(index, _)| *index)
+                    .ok()
+            })
+            .collect();
+        let Some(positions) = positions else {
+            return false;
+        };
+        for (cut, p) in cuts.iter_mut().zip(positions) {
+            cut.index = indices[p];
+        }
+        for ((i, _), next) in self.draws.iter_mut().zip(indices) {
+            *i = next;
+        }
+        true
+    }
 }
 impl Drop for Job {
     fn drop(&mut self) {
@@ -429,12 +491,39 @@ impl Layer {
         }
     }
 
+    pub fn can_retain(&self) -> bool {
+        self.job.as_ref().is_some_and(|job| {
+            job.visible
+                && job.home.is_some()
+                && job.active.load(Ordering::Acquire)
+                && self.last.elapsed() < Duration::from_secs(70)
+                && self.interaction.elapsed() < Duration::from_secs(72)
+        })
+    }
+
+    pub fn retain_home(&mut self, renderer: &mut Renderer, commands: &[Draw]) -> bool {
+        let Some(job) = &mut self.job else {
+            return false;
+        };
+        if !matches!(job.ready.try_recv(), Err(mpsc::TryRecvError::Empty))
+            || !job
+                .home
+                .as_mut()
+                .is_some_and(|h| h.remap(commands, &mut job.cuts))
+        {
+            return false;
+        }
+        renderer.render_text_surface(commands, &job.cuts);
+        true
+    }
+
     // A job belongs to precisely one static frame. A queued reply can
     // never affect the next frame, even on a quick app switch and return.
     pub fn tick(
         &mut self,
         eligible: bool,
         dirty: bool,
+        home: bool,
         renderer: &mut Renderer,
         commands: &[Draw],
     ) -> Change {
@@ -511,6 +600,11 @@ impl Layer {
             eprintln!("Luma text: thread: {e}");
         } else {
             self.job = Some(Job {
+                home: if home {
+                    Stationary::capture(commands, &plan.cuts)
+                } else {
+                    None
+                },
                 active,
                 ready: rx,
                 cuts: plan.cuts,

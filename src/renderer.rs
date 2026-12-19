@@ -2118,6 +2118,9 @@ impl Renderer {
                     let index = self.vertices.len() - 14;
                     self.vertices[index] += origin[0];
                     self.vertices[index + 1] += origin[1];
+                    // Runs cache geometry, not the first label's colour.
+                    // The same FreeType run can paint a shadow and its ink.
+                    self.vertices[index + 4..index + 8].copy_from_slice(&tint);
                 }
                 let texture = self.glyph_atlas.as_ref().map_or(0, |atlas| atlas.texture);
                 self.paint_batch(start, count, texture, None, false, false);

@@ -240,7 +240,7 @@ pub fn bounds(command: &Draw) -> Option<Rect> {
     }
 }
 
-fn same(a: &Draw, b: &Draw) -> bool {
+pub(crate) fn same(a: &Draw, b: &Draw) -> bool {
     let rect = |a: &Rect, b: &Rect| a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
     match (a, b) {
         (Draw::Glass(r1, a1, c1), Draw::Glass(r2, a2, c2)) => rect(r1, r2) && a1 == a2 && c1 == c2,

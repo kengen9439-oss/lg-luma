@@ -10,12 +10,13 @@ pub(crate) struct Glyph {
     pub bitmap: RasterGlyph,
     pub inverted: bool,
 }
-#[derive(Copy, Clone)]
+#[derive(Clone)]
 pub(crate) struct Cut {
     pub index: usize,
     pub rect: [i32; 4],
     pub inverted: bool,
     pub strength: f32,
+    openings: std::sync::Arc<[[i32; 4]]>,
 }
 pub(crate) struct Plan {
     pub letters: Vec<Glyph>,
@@ -157,6 +158,21 @@ impl Renderer {
                         rect,
                         inverted,
                         strength,
+                        openings: if inverted {
+                            std::sync::Arc::from([rect])
+                        } else {
+                            crate::text_rendering::ink_openings(
+                                next.iter().map(|g| {
+                                    (
+                                        g.x,
+                                        g.y,
+                                        g.bitmap.width as usize,
+                                        g.bitmap.coverage.as_slice(),
+                                    )
+                                }),
+                                rect,
+                            )
+                        },
                     });
                     plan.letters.append(&mut next);
                 }
@@ -190,14 +206,9 @@ impl Renderer {
         // SAFETY: a complete redraw on the SDL GL thread, restoring masks.
         unsafe {
             gl::Enable(gl::SCISSOR_TEST);
-            for &Cut {
-                rect: [x, y, w, h],
-                inverted,
-                strength,
-                ..
-            } in cuts
-            {
-                if inverted {
+            for cut in cuts {
+                let strength = cut.strength;
+                if cut.inverted {
                     // B1 composited white measures (255,255,249); the
                     // stationary focus pill is (214..215,219,223..224).
                     gl::ColorMask(gl::TRUE, gl::TRUE, gl::TRUE, gl::TRUE);
@@ -214,8 +225,10 @@ impl Renderer {
                     // glyph mask can then have truly solid stroke interiors.
                     gl::ClearColor(0., 0., 0., 1. - 0.90 * strength);
                 }
-                gl::Scissor(x, y, w, h);
-                gl::Clear(gl::COLOR_BUFFER_BIT);
+                for &[x, y, w, h] in cut.openings.iter() {
+                    gl::Scissor(x, y, w, h);
+                    gl::Clear(gl::COLOR_BUFFER_BIT);
+                }
             }
             gl::ColorMask(gl::TRUE, gl::TRUE, gl::TRUE, gl::TRUE);
             gl::Disable(gl::SCISSOR_TEST);

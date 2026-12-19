@@ -2898,12 +2898,27 @@ fn run() -> Result<(), String> {
                 && !assets.artwork.pending()
                 && window.drawable_size() == (1920, 1080)
                 && !final_frame;
+            let home = state.page == state::Page::Home
+                && state.notice.is_none() && state.error.is_none() && state.moving.is_none()
+                && !view::recents_replaces_page(&state);
+            if eligible && home && state.dirty && layer.can_retain() {
+                let next = compose(&mut state, &assets, now);
+                if layer.retain_home(&mut renderer, &next.draw) {
+                    window.gl_swap_window();
+                    damage_tracker.reset();
+                    scene = next;
+                    if partial.is_some() {
+                        damage_tracker.remember(std::mem::take(&mut scene.draw));
+                    }
+                    state.dirty = false;
+                }
+            }
             let commands = if partial.is_some() {
                 damage_tracker.previous()
             } else {
                 &scene.draw
             };
-            match layer.tick(eligible, state.dirty, &mut renderer, commands) {
+            match layer.tick(eligible, state.dirty, home, &mut renderer, commands) {
                 luna::photo::Change::None => {}
                 luna::photo::Change::Restore => {
                     damage_tracker.reset();
