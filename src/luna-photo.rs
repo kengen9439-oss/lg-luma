@@ -333,10 +333,23 @@ fn present(
             return Err("drawing failed".into());
         }
         call(&format!("{PHOTO}pause"), &params).map_err(|e| format!("pause {e}"))?;
-        thread::sleep(Duration::from_millis(76));
-        drain(&mut owner)?;
-        if !active() || !owns(&idle(id)?, true) {
-            return Err("display not ready".into());
+        // The draw reply can precede the actual output switch. A fixed
+        // 76 ms delay occasionally left the clock view at HD until the
+        // next minute. Wait off-thread, keeping the regular frame visible.
+        let deadline = Instant::now() + WAIT;
+        loop {
+            if !active() || Instant::now() >= deadline {
+                return Err("display not ready".into());
+            }
+            thread::sleep(Duration::from_millis(64));
+            drain(&mut owner)?;
+            let status = idle(id)?;
+            if owns(&status, true) && active() {
+                break;
+            }
+            if !owns(&status, false) && !available(&status) {
+                return Err("source changed".into());
+            }
         }
         ready.send(()).map_err(|_| "cancelled")?;
         while active() && start.elapsed() < Duration::from_secs(76) {
@@ -374,7 +387,7 @@ pub struct Layer {
     export: Export,
     last: Instant,
     interaction: Instant,
-    attempted: bool,
+    attempts: u8,
     job: Option<Job>,
 }
 pub enum Change {
@@ -404,7 +417,7 @@ impl Layer {
             export,
             last: Instant::now(),
             interaction: Instant::now(),
-            attempted: false,
+            attempts: 0,
             job: None,
         })
     }
@@ -412,7 +425,7 @@ impl Layer {
     pub fn interact(&mut self) {
         self.interaction = Instant::now();
         if self.job.is_none() {
-            self.attempted = false;
+            self.attempts = 0;
         }
     }
 
@@ -431,7 +444,7 @@ impl Layer {
         let mut change = Change::None;
         if dirty || !eligible {
             self.last = Instant::now();
-            self.attempted = false;
+            self.attempts = 0;
         }
         if let Some(job) = &mut self.job {
             if dirty || !eligible || self.last.elapsed() > Duration::from_secs(70) {
@@ -443,6 +456,9 @@ impl Layer {
             }
             match job.ready.try_recv() {
                 Ok(()) if job.active.load(Ordering::Acquire) && !commands.is_empty() => {
+                    // Success consumes the retry as well. In particular an
+                    // idle timeout must not start a replacement surface.
+                    self.attempts = 2;
                     renderer.render_text_surface(commands, &job.cuts);
                     job.visible = true;
                     return Change::Present;
@@ -450,6 +466,11 @@ impl Layer {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     if job.visible {
                         change = Change::Restore;
+                    } else if job.active.load(Ordering::Acquire) && self.attempts == 1 {
+                        // At a handoff, a previous app may still be closing
+                        // its pipeline. One fresh foreground and idle check
+                        // is enough. Never re-open during a cancelled job.
+                        self.last = Instant::now();
                     }
                     self.job = None;
                 }
@@ -459,16 +480,18 @@ impl Layer {
         }
         if !eligible
             || dirty
-            || self.attempted
+            || self.attempts >= 2
             || commands.is_empty()
-            || self.last.elapsed() < Duration::from_millis(560)
+            || self.last.elapsed()
+                < Duration::from_millis(if self.attempts == 0 { 410 } else { 850 })
         {
             return change;
         }
-        self.attempted = true;
         let Some(plan) = renderer.text_plan(commands) else {
+            self.attempts = 2;
             return change;
         };
+        self.attempts += 1;
         let cuts = plan.cuts.clone();
         let (tx, rx) = mpsc::channel();
         let active = Arc::new(AtomicBool::new(true));
@@ -484,6 +507,7 @@ impl Layer {
                 }
             })
         {
+            self.attempts = 2;
             eprintln!("Luma text: thread: {e}");
         } else {
             self.job = Some(Job {
